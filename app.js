@@ -3,7 +3,7 @@ import {
   EXAM_DURATION_MS, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MODES, MODE_ORDER, MODE_LABEL,
   ico, esc, $, $$, round1, clamp, uid, shuffle, formatTime, formatDuration, formatSize,
   formatClock, displayName, lettersOf, state, saveState, saveStateSoon,
-  toast, showDialog, inputDialog, sortSaves, modeTitle,
+  toast, showDialog, inputDialog, sortSaves, modeTitle, defaultState,
 } from './js/core.js';
 
 const app = $('#app');
@@ -25,6 +25,9 @@ let intervals = new Set();
 let activeTiming = null;
 let quizRuntime = null;
 let suppressClickUntil = 0;
+let reviewSaveId = null;
+let reviewIndex = 0;
+let searchFilter = 'all';
 
 const AGREEMENT_SECTIONS = [
   ['一、服务内容', '“军理刷题”网页版是一款在浏览器本地运行的军事理论学习工具，提供单项选择题练习、知识点速记、名词解释和本地学习记录。题库与学习资料仅供学习参考，不代表官方答案。'],
@@ -106,6 +109,7 @@ function parseRoute() {
   if (a === 'mode' && p[1] && MODES[p[1]]) return { name: 'mode', params: [p[1]] };
   if (a === 'quiz' && p[1]) return { name: 'quiz', params: [p[1]] };
   if (a === 'result' && p[1]) return { name: 'result', params: [p[1]] };
+  if (a === 'review' && p[1]) return { name: 'review', params: [p[1]] };
   if (a === 'knowledge' && p[1] === 'run' && p[2]) return { name: 'knowledgeRun', params: [p[2]] };
   if (a === 'terms' && p[1] === 'run' && p[2]) return { name: 'termRun', params: [p[2]] };
   if (['practice', 'knowledge', 'terms', 'search', 'settings', 'licenses', 'agreement', 'feedback', 'bankUpdate'].includes(a)) return { name: a, params: [] };
@@ -118,6 +122,7 @@ function parentHashFor(route) {
     case 'mode': return '#/practice';
     case 'quiz': { const s = findSave('quiz', route.params[0]); return s ? `#/mode/${s.mode}` : '#/practice'; }
     case 'result': { const s = findSave('quiz', route.params[0]); return s ? `#/mode/${s.mode}` : '#/practice'; }
+    case 'review': return `#/result/${encodeParam(route.params[0])}`;
     case 'knowledgeRun': return '#/knowledge';
     case 'termRun': return '#/terms';
     default: return returnHash || '#/practice';
@@ -176,6 +181,7 @@ function openDrawer() {
   layer.id = 'drawer-layer';
   layer.innerHTML = `<div class="drawer-scrim"></div><aside class="drawer" aria-label="菜单"><div class="card">
     <button class="row clickable has-icon" data-drawer="profile"><span class="row-icon avatar-icon"><img class="avatar-sm" src="./assets/avatar.png" alt=""></span><span class="row-title">SurinChi</span><span class="chevron">${ic('chevron')}</span></button>
+    <button class="row clickable has-icon" data-drawer="ack"><span class="row-icon avatar-icon"><img class="avatar-sm" src="./assets/chunli.jpg" alt=""></span><span class="row-title">春离安然～</span></button>
     <button class="row clickable has-icon" data-drawer="#/settings"><span class="row-icon">${ic('settings')}</span><span class="row-main"><span class="row-title">设置</span></span><span class="chevron">${ic('chevron')}</span></button>
     <button class="row clickable has-icon" data-drawer="#/bankUpdate"><span class="row-icon">${ic('refresh')}</span><span class="row-main"><span class="row-title">题库更新</span></span><span class="chevron">${ic('chevron')}</span></button>
     <button class="row clickable has-icon" data-drawer="#/feedback"><span class="row-icon">${ic('mail')}</span><span class="row-main"><span class="row-title">反馈</span></span><span class="chevron">${ic('chevron')}</span></button>
@@ -187,6 +193,7 @@ function openDrawer() {
   $$('[data-drawer]', layer).forEach(btn => btn.addEventListener('click', () => {
     const target = btn.dataset.drawer;
     if (target === 'profile') { closeDrawer(); window.open('https://surinchi.github.io', '_blank', 'noopener'); return; }
+    if (target === 'ack') return;
     if (['practice', 'knowledge', 'terms'].includes(currentRoute.name)) returnHash = currentHash();
     navigate(target);
   }));
@@ -767,6 +774,7 @@ function bindQuiz() {
 function renderResultScreen(id) {
   const save = findSave('quiz', id);
   if (!save || !save.completed) { setTimeout(() => navigate('#/practice'), 0); return screenWrap(''); }
+  reviewSaveId = null;
   const total = save.questionIds.length;
   const correct = quizCorrectCount(save);
   const answered = quizAnsweredCount(save);
@@ -791,6 +799,7 @@ function renderResultScreen(id) {
         <div class="row"><span class="row-main"><span class="row-title">答错</span></span><span class="row-value">${wrong} 题</span></div>
         <div class="row"><span class="row-main"><span class="row-title">未答</span></span><span class="row-value">${unanswered} 题</span></div>
       </div>
+      <button class="btn glass primary-text" id="review-btn" type="button">查看题目与答案</button>
       <button class="btn primary" id="retry-btn">再来一次</button>
       <button class="btn glass" id="back-saves-btn">返回存档</button>
     </div>`);
@@ -798,8 +807,95 @@ function renderResultScreen(id) {
 function bindResult() {
   bindBackButtons();
   const save = currentRoute.name === 'result' ? findSave('quiz', currentRoute.params[0]) : null;
+  $('#review-btn')?.addEventListener('click', () => { if (save) navigate(`#/review/${encodeParam(save.id)}`); });
   $('#retry-btn')?.addEventListener('click', () => { if (save) startNewQuizSave(save.mode); });
   $('#back-saves-btn')?.addEventListener('click', () => { if (save) navigate(`#/mode/${save.mode}`); else navigate('#/practice'); });
+}
+
+// ---------- read-only review ----------
+
+function renderReviewScreen(id) {
+  const save = findSave('quiz', id);
+  if (!save || !save.completed) { setTimeout(() => navigate('#/practice'), 0); return screenWrap(''); }
+  const list = save.questionIds.map(qid => qById.get(Number(qid))).filter(Boolean);
+  if (!list.length) { setTimeout(() => navigate(`#/result/${encodeParam(id)}`), 0); return screenWrap(''); }
+  if (reviewSaveId !== id) {
+    reviewSaveId = id;
+    reviewIndex = clamp(Number(save.index) || 0, 0, list.length - 1);
+  }
+  reviewIndex = clamp(reviewIndex, 0, list.length - 1);
+  const q = list[reviewIndex];
+  const isExam = save.mode === 'exam';
+  const selected = Array.isArray(save.answers?.[q.id]) ? save.answers[q.id] : [];
+  const submitted = new Set((save.submittedIds || []).map(Number));
+  const counted = selected.length > 0 && (isExam || submitted.has(q.id));
+  const correct = counted && sameSet(selected, q.answers);
+  const options = q.options.map((text, i) => {
+    const isAnswer = q.answers.includes(i);
+    const isChosen = counted && selected.includes(i);
+    const wrong = isChosen && !isAnswer;
+    const cls = isAnswer ? 'correct' : wrong ? 'wrong' : (counted ? 'dim' : '');
+    const mark = isAnswer ? `<span class="o-mark">${ic('checkCircle')}</span>` : wrong ? `<span class="o-mark">${ic('xCircle')}</span>` : '';
+    return `<div class="option readonly ${cls}"><span class="letter">${String.fromCharCode(65 + i)}</span><span class="o-text">${esc(text)}</span>${mark}</div>`;
+  }).join('');
+  const status = !counted ? '未作答' : correct ? '回答正确' : '回答错误';
+  const statusClass = !counted ? 'neutral' : correct ? 'ok' : 'bad';
+  const progress = Math.round((reviewIndex + 1) / list.length * 100);
+  return screenWrap(`${topbarBack(isExam ? '考试回顾' : '题目回顾', `#/result/${encodeParam(save.id)}`, `第 ${reviewIndex + 1} 题 / 共 ${list.length} 题 · 只读`, `<button class="top-right-text" id="review-open-panel" type="button">题目</button>`)}
+    <div class="quiz-top-progress"><div class="hero-progress"><i style="width:${progress}%"></i></div></div>
+    <div class="content quiz-content review-content">
+      <p class="form-note">交卷后的只读回顾，不能修改答案。</p>
+      <div class="quiz-question">${esc(q.stem)}</div>
+      <div class="options">${options}</div>
+      <div class="feedback-card">
+        <div class="feedback-title ${statusClass}">${ic(counted ? (correct ? 'checkCircle' : 'xCircle') : 'info')}<span>${status}</span></div>
+        <div class="feedback-sub">正确答案：${lettersOf(q.answers)}<br>你的答案：${counted ? lettersOf(selected) : '未作答'}</div>
+      </div>
+    </div>
+    <div class="quiz-footer">
+      <button class="btn glass compact" id="review-prev" type="button" ${reviewIndex === 0 ? 'disabled' : ''}>上一题</button>
+      <button class="btn primary compact" id="review-next" type="button" ${reviewIndex === list.length - 1 ? 'disabled' : ''}>下一题</button>
+    </div>`, 'quiz-screen');
+}
+
+function bindReview() {
+  bindBackButtons();
+  const save = findSave('quiz', currentRoute.params[0]);
+  if (!save) return;
+  const list = save.questionIds.map(qid => qById.get(Number(qid))).filter(Boolean);
+  $('#review-prev')?.addEventListener('click', () => { if (reviewIndex > 0) { reviewIndex -= 1; renderApp(true); } });
+  $('#review-next')?.addEventListener('click', () => { if (reviewIndex < list.length - 1) { reviewIndex += 1; renderApp(true); } });
+  $('#review-open-panel')?.addEventListener('click', () => openReviewPanel(save, list));
+}
+
+function openReviewPanel(save, list) {
+  const isExam = save.mode === 'exam';
+  const submitted = new Set((save.submittedIds || []).map(Number));
+  const cells = list.map((q, i) => {
+    const chosen = Array.isArray(save.answers?.[q.id]) ? save.answers[q.id] : [];
+    const counted = chosen.length > 0 && (isExam || submitted.has(q.id));
+    const correct = counted && sameSet(chosen, q.answers);
+    let cls = ''; let label;
+    if (correct) { cls = 'correct'; label = '对'; }
+    else if (counted) { cls = 'wrong'; label = '错'; }
+    else { label = '未答'; }
+    if (i === reviewIndex) cls += ' current';
+    return `<button class="qcell ${cls}" data-idx="${i}" type="button"><span class="qnum">${i + 1}</span><span class="qstate">${label}</span></button>`;
+  }).join('');
+  const html = `<div class="sheet-grabber"></div>
+    <div class="sheet-head"><h2>题目面板</h2><button class="sheet-close" type="button">关闭</button></div>
+    <div class="sheet-legend">绿对 · 红错 · 灰未答 · 金圈当前（只读）</div>
+    <div class="question-grid">${cells}</div>`;
+  openSheet(html, layer => {
+    layer.querySelector('.sheet-close').addEventListener('click', closeSheet);
+    $$('.qcell', layer).forEach(cell => cell.addEventListener('click', () => {
+      reviewIndex = Number(cell.dataset.idx);
+      closeSheet();
+      renderApp(true);
+    }));
+    const cur = layer.querySelector('.qcell.current');
+    if (cur) setTimeout(() => cur.scrollIntoView({ block: 'center' }), 60);
+  });
 }
 
 // ---------- knowledge run ----------
@@ -960,6 +1056,267 @@ function bindTermRun() {
   });
 }
 
+// ---------- data export / import (format shared with Android) ----------
+
+const BACKUP_APP = 'junli-quiz';
+const BACKUP_VERSION = 1;
+const BACKUP_QUIZ_MODES = ['sequential', 'random', 'wrong', 'exam'];
+
+function isPlainObject(value) { return !!value && typeof value === 'object' && !Array.isArray(value); }
+function backupStamp() {
+  const d = new Date();
+  return `${d.getFullYear()}${pad2Backup(d.getMonth() + 1)}${pad2Backup(d.getDate())}-${pad2Backup(d.getHours())}${pad2Backup(d.getMinutes())}${pad2Backup(d.getSeconds())}`;
+}
+function pad2Backup(n) { return String(n).padStart(2, '0'); }
+function normalizeImportedName(name) { return String(name || '').trim().slice(0, 24); }
+function readBackupNonNegInt(value, field) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || Math.floor(value) !== value) throw new Error(`${field}不是有效的非负整数。`);
+  return value;
+}
+function readBackupPositive(value, field) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new Error(`${field}无效。`);
+  return Math.floor(value);
+}
+function readBackupBool(value, def) { return typeof value === 'boolean' ? value : def; }
+function readBackupIntList(value, field) {
+  if (value == null) return [];
+  if (!Array.isArray(value)) throw new Error(`${field}不是数组。`);
+  return value.map(v => readBackupNonNegInt(v, field));
+}
+
+function makeBackupObject() {
+  const s = state.settings || {};
+  const settings = {};
+  for (const key of ['autoAdvanceEnabled', 'autoAdvanceSeconds', 'saveCardShowAccuracy', 'saveCardShowTime', 'saveCardShowStatus', 'saveCardShowProgress']) settings[key] = s[key];
+  const quizSaves = state.quizSaves.map(save => {
+    const obj = {
+      id: save.id, mode: String(save.mode || '').toUpperCase(), createdAt: save.createdAt, updatedAt: save.updatedAt,
+      pinned: !!save.pinned, timeSpentMillis: save.timeSpentMs || 0,
+      questionIds: (save.questionIds || []).map(Number),
+      answers: Object.fromEntries(Object.entries(save.answers || {}).map(([qid, chosen]) => [qid, [...new Set((chosen || []).map(Number))].sort((a, b) => a - b)])),
+      submittedIds: [...new Set((save.submittedIds || []).map(Number))].sort((a, b) => a - b),
+      index: save.index || 0, completed: !!save.completed, autoSubmitted: !!save.autoSubmitted, name: save.name || '',
+    };
+    if (save.deadlineEpochMs != null) obj.deadlineEpochMs = save.deadlineEpochMs;
+    return obj;
+  });
+  const knowledgeSaves = state.knowledgeSaves.map(save => {
+    const obj = {
+      id: save.id, createdAt: save.createdAt, updatedAt: save.updatedAt, pinned: !!save.pinned,
+      timeSpentMillis: save.timeSpentMs || 0, masteredIds: [...new Set((save.masteredIds || []).map(Number))].sort((a, b) => a - b),
+      name: save.name || '',
+    };
+    if (save.currentId != null) obj.currentId = save.currentId;
+    return obj;
+  });
+  const termSaves = state.termSaves.map(save => {
+    const obj = {
+      id: save.id, createdAt: save.createdAt, updatedAt: save.updatedAt, pinned: !!save.pinned,
+      timeSpentMillis: save.timeSpentMs || 0, seenIds: [...new Set((save.seenIds || []).map(Number))].sort((a, b) => a - b),
+      rounds: save.rounds || 0, name: save.name || '',
+    };
+    if (save.currentId != null) obj.currentId = save.currentId;
+    return obj;
+  });
+  return {
+    app: BACKUP_APP, formatVersion: BACKUP_VERSION, exportedAt: Date.now(), source: 'web',
+    data: { settings, questionRecords: JSON.parse(JSON.stringify(state.questionRecords || {})), quizSaves, knowledgeSaves, termSaves },
+  };
+}
+
+function exportBackupFile() {
+  const blob = new Blob([JSON.stringify(makeBackupObject(), null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `junli-quiz-backup-${backupStamp()}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function parseBackupQuestionRecords(value) {
+  const result = {};
+  if (value == null) return result;
+  if (!isPlainObject(value)) throw new Error('备份中的 questionRecords 格式无效。');
+  for (const [key, item] of Object.entries(value)) {
+    const id = Number(key);
+    if (!Number.isInteger(id) || id < 0) throw new Error(`备份中存在无效的题目记录 ID：${key}`);
+    if (!isPlainObject(item)) throw new Error(`题目记录 ${key} 格式无效。`);
+    const attempts = item.attempts == null ? 0 : readBackupNonNegInt(item.attempts, `题目记录 ${key} 的 attempts `);
+    const wrongs = item.wrongs == null ? 0 : readBackupNonNegInt(item.wrongs, `题目记录 ${key} 的 wrongs `);
+    if (item.lastCorrect != null && typeof item.lastCorrect !== 'boolean') throw new Error(`题目记录 ${key} 的 lastCorrect 无效。`);
+    const lastCorrect = typeof item.lastCorrect === 'boolean' ? item.lastCorrect : null;
+    if (attempts > 0 || wrongs > 0 || lastCorrect != null) result[id] = { attempts, wrongs, lastCorrect };
+  }
+  return result;
+}
+
+function parseBackupQuizSave(raw, index) {
+  if (!isPlainObject(raw)) throw new Error(`刷题存档第 ${index + 1} 项格式无效。`);
+  const id = String(raw.id ?? '').trim();
+  if (!id) throw new Error(`刷题存档第 ${index + 1} 项缺少 ID。`);
+  const mode = String(raw.mode ?? '').toLowerCase();
+  if (!BACKUP_QUIZ_MODES.includes(mode)) throw new Error(`刷题存档 ${id} 的模式无效。`);
+  const createdAt = readBackupPositive(raw.createdAt, `刷题存档 ${id} 的创建时间`);
+  const updatedAt = raw.updatedAt == null ? createdAt : readBackupPositive(raw.updatedAt, `刷题存档 ${id} 的更新时间`);
+  const questionIds = [...new Set(readBackupIntList(raw.questionIds, `刷题存档 ${id} 的题目列表`))];
+  if (!questionIds.length) throw new Error(`刷题存档 ${id} 没有题目。`);
+  const answers = {};
+  if (raw.answers != null) {
+    if (!isPlainObject(raw.answers)) throw new Error(`刷题存档 ${id} 的答案格式无效。`);
+    for (const [key, value] of Object.entries(raw.answers)) {
+      const qid = Number(key);
+      if (!Number.isInteger(qid) || qid < 0) throw new Error(`刷题存档 ${id} 的答案题目 ID 无效：${key}`);
+      const chosen = [...new Set(readBackupIntList(value, `刷题存档 ${id} 的答案 ${key}`))];
+      if (chosen.length) answers[key] = chosen;
+    }
+  }
+  const save = {
+    id, mode, createdAt, updatedAt, pinned: readBackupBool(raw.pinned, false),
+    timeSpentMs: raw.timeSpentMillis == null ? 0 : readBackupNonNegInt(raw.timeSpentMillis, `刷题存档 ${id} 的用时`),
+    questionIds, answers, submittedIds: [...new Set(readBackupIntList(raw.submittedIds, `刷题存档 ${id} 的已提交题目`))],
+    index: raw.index == null ? 0 : readBackupNonNegInt(raw.index, `刷题存档 ${id} 的当前题号`),
+    deadlineEpochMs: raw.deadlineEpochMs == null ? undefined : readBackupPositive(raw.deadlineEpochMs, `刷题存档 ${id} 的考试截止时间`),
+    completed: readBackupBool(raw.completed, false), autoSubmitted: readBackupBool(raw.autoSubmitted, false), name: typeof raw.name === 'string' ? raw.name : '',
+  };
+  return save;
+}
+
+function normalizeBackupObject(root) {
+  if (!isPlainObject(root)) throw new Error('备份文件不是有效的 JSON 对象。');
+  if (root.app !== BACKUP_APP) throw new Error('这不是军理刷题导出的备份文件。');
+  if (!Number.isInteger(root.formatVersion) || root.formatVersion < 1 || root.formatVersion > BACKUP_VERSION) throw new Error('不支持的备份格式版本。');
+  if (!isPlainObject(root.data)) throw new Error('备份文件缺少 data 字段。');
+  const data = root.data;
+  let settings = null;
+  if (data.settings != null) {
+    if (!isPlainObject(data.settings)) throw new Error('备份中的 settings 格式无效。');
+    const raw = data.settings;
+    const secondsRaw = raw.autoAdvanceSeconds == null ? 0.7 : raw.autoAdvanceSeconds;
+    if (typeof secondsRaw !== 'number' || !Number.isFinite(secondsRaw)) throw new Error('备份中的停留时间无效。');
+    settings = {
+      autoAdvanceEnabled: readBackupBool(raw.autoAdvanceEnabled, true),
+      autoAdvanceSeconds: round1(clamp(secondsRaw, 0, 10)),
+      saveCardShowAccuracy: readBackupBool(raw.saveCardShowAccuracy, true),
+      saveCardShowTime: readBackupBool(raw.saveCardShowTime, false),
+      saveCardShowStatus: readBackupBool(raw.saveCardShowStatus, false),
+      saveCardShowProgress: readBackupBool(raw.saveCardShowProgress, true),
+    };
+  }
+  const questionRecords = parseBackupQuestionRecords(data.questionRecords);
+  const parseArray = (value, parser, field) => {
+    if (value == null) return [];
+    if (!Array.isArray(value)) throw new Error(`备份中的 ${field} 不是数组。`);
+    return value.map(parser);
+  };
+  const quizSaves = parseArray(data.quizSaves, parseBackupQuizSave, 'quizSaves');
+  const knowledgeSaves = parseArray(data.knowledgeSaves, (raw, index) => {
+    if (!isPlainObject(raw)) throw new Error(`知识点存档第 ${index + 1} 项格式无效。`);
+    const id = String(raw.id ?? '').trim();
+    if (!id) throw new Error(`知识点存档第 ${index + 1} 项缺少 ID。`);
+    const createdAt = readBackupPositive(raw.createdAt, `知识点存档 ${id} 的创建时间`);
+    return {
+      id, createdAt, updatedAt: raw.updatedAt == null ? createdAt : readBackupPositive(raw.updatedAt, `知识点存档 ${id} 的更新时间`),
+      pinned: readBackupBool(raw.pinned, false), timeSpentMs: raw.timeSpentMillis == null ? 0 : readBackupNonNegInt(raw.timeSpentMillis, `知识点存档 ${id} 的用时`),
+      masteredIds: [...new Set(readBackupIntList(raw.masteredIds, `知识点存档 ${id} 的已掌握列表`))],
+      currentId: raw.currentId == null ? null : readBackupNonNegInt(raw.currentId, `知识点存档 ${id} 的当前条目`), name: typeof raw.name === 'string' ? raw.name : '',
+    };
+  }, 'knowledgeSaves');
+  const termSaves = parseArray(data.termSaves, (raw, index) => {
+    if (!isPlainObject(raw)) throw new Error(`名词存档第 ${index + 1} 项格式无效。`);
+    const id = String(raw.id ?? '').trim();
+    if (!id) throw new Error(`名词存档第 ${index + 1} 项缺少 ID。`);
+    const createdAt = readBackupPositive(raw.createdAt, `名词存档 ${id} 的创建时间`);
+    return {
+      id, createdAt, updatedAt: raw.updatedAt == null ? createdAt : readBackupPositive(raw.updatedAt, `名词存档 ${id} 的更新时间`),
+      pinned: readBackupBool(raw.pinned, false), timeSpentMs: raw.timeSpentMillis == null ? 0 : readBackupNonNegInt(raw.timeSpentMillis, `名词存档 ${id} 的用时`),
+      seenIds: [...new Set(readBackupIntList(raw.seenIds, `名词存档 ${id} 的已看列表`))],
+      currentId: raw.currentId == null ? null : readBackupNonNegInt(raw.currentId, `名词存档 ${id} 的当前条目`),
+      rounds: raw.rounds == null ? 0 : readBackupNonNegInt(raw.rounds, `名词存档 ${id} 的轮数`), name: typeof raw.name === 'string' ? raw.name : '',
+    };
+  }, 'termSaves');
+  return { settings, questionRecords, quizSaves, knowledgeSaves, termSaves };
+}
+
+function cleanImportedQuizSaves(saves) {
+  const cleaned = [];
+  for (const raw of saves) {
+    const ids = [...new Set(raw.questionIds.filter(id => qById.has(Number(id))))];
+    if (!ids.length) continue;
+    const valid = new Set(ids);
+    const originalIndex = clamp(raw.index, 0, Math.max(0, raw.questionIds.length - 1));
+    const index = clamp(raw.questionIds.slice(0, originalIndex + 1).filter(id => valid.has(id)).length - 1, 0, ids.length - 1);
+    const answers = {};
+    for (const [qid, chosen] of Object.entries(raw.answers || {})) if (valid.has(Number(qid))) answers[Number(qid)] = chosen;
+    cleaned.push({ ...raw, questionIds: ids, answers, submittedIds: raw.submittedIds.filter(id => valid.has(id)), index, name: normalizeImportedName(raw.name) });
+  }
+  return cleaned;
+}
+function cleanImportedKnowledgeSaves(saves) {
+  return saves.map(raw => {
+    const mastered = [...new Set(raw.masteredIds.filter(id => kById.has(id)))];
+    const masteredSet = new Set(mastered);
+    let current = raw.currentId != null && kById.has(raw.currentId) && !masteredSet.has(raw.currentId) ? raw.currentId : null;
+    if (current == null) current = knowledge.find(p => !masteredSet.has(p.id))?.id ?? null;
+    return { ...raw, masteredIds: mastered, currentId: current, name: normalizeImportedName(raw.name) };
+  });
+}
+function cleanImportedTermSaves(saves) {
+  const cleaned = [];
+  for (const raw of saves) {
+    const seen = [...new Set(raw.seenIds.filter(id => tById.has(id)))];
+    let current = raw.currentId != null && tById.has(raw.currentId) ? raw.currentId : (seen[0] ?? null);
+    if (current == null) continue;
+    const normalizedSeen = seen.includes(current) ? seen : [...seen, current];
+    cleaned.push({ ...raw, seenIds: normalizedSeen, currentId: current, rounds: raw.rounds, name: normalizeImportedName(raw.name) });
+  }
+  return cleaned;
+}
+function mergeBackupRecords(local, remote) {
+  const merged = { ...local };
+  for (const [key, incoming] of Object.entries(remote)) {
+    const existing = merged[key];
+    if (!existing) { merged[key] = incoming; continue; }
+    const lastCorrect = incoming.attempts > existing.attempts ? incoming.lastCorrect : incoming.attempts < existing.attempts ? existing.lastCorrect : (incoming.lastCorrect ?? existing.lastCorrect);
+    merged[key] = { attempts: (existing.attempts || 0) + incoming.attempts, wrongs: (existing.wrongs || 0) + incoming.wrongs, lastCorrect };
+  }
+  return merged;
+}
+function mergeBackupSaves(local, remote) {
+  const map = new Map(local.map(item => [item.id, item]));
+  for (const item of remote) {
+    const existing = map.get(item.id);
+    if (!existing || (item.updatedAt || 0) > (existing.updatedAt || 0)) map.set(item.id, item);
+  }
+  return [...map.values()];
+}
+
+function applyBackupImport(remote, mode) {
+  const remoteRecords = {};
+  for (const [key, record] of Object.entries(remote.questionRecords)) if (qById.has(Number(key))) remoteRecords[Number(key)] = record;
+  const remoteQuiz = cleanImportedQuizSaves(remote.quizSaves);
+  const remoteKnowledge = cleanImportedKnowledgeSaves(remote.knowledgeSaves);
+  const remoteTerms = cleanImportedTermSaves(remote.termSaves);
+  if (mode === 'overwrite') {
+    state.settings = { ...defaultState().settings, ...(remote.settings || {}), autoAdvanceDefaultMigrated: true };
+    state.questionRecords = remoteRecords;
+    state.quizSaves = remoteQuiz;
+    state.knowledgeSaves = remoteKnowledge;
+    state.termSaves = remoteTerms;
+  } else {
+    state.questionRecords = mergeBackupRecords(state.questionRecords || {}, remoteRecords);
+    state.quizSaves = mergeBackupSaves(state.quizSaves || [], remoteQuiz);
+    state.knowledgeSaves = mergeBackupSaves(state.knowledgeSaves || [], remoteKnowledge);
+    state.termSaves = mergeBackupSaves(state.termSaves || [], remoteTerms);
+  }
+  state.onboarded = true;
+  saveState();
+  const action = mode === 'overwrite' ? '覆盖导入' : '融合导入';
+  return { ok: true, message: `已${action}：${Object.keys(state.questionRecords).length} 道题的答题记录、${state.quizSaves.length} 个刷题存档、${state.knowledgeSaves.length} 个知识点存档、${state.termSaves.length} 个名词存档。` };
+}
+
 // ---------- settings ----------
 
 function switchRow(id, label, checked) {
@@ -1004,6 +1361,14 @@ function renderSettingsScreen() {
         <button class="row clickable destructive ${counts.term ? '' : 'disabled'}" data-clear="term" type="button" ${counts.term ? '' : 'disabled'}><span class="row-main"><span class="row-title">删除全部名词解释存档</span></span><span class="row-value">${counts.term} 个</span></button>
       </div>
       <div class="section-footer">删除后无法恢复。</div>
+
+      <div class="section-header">数据迁移</div>
+      <div class="card">
+        <button class="row clickable" id="export-data" type="button"><span class="row-main"><span class="row-title">导出数据</span></span><span class="row-value">JSON 备份</span><span class="chevron">${ic('chevron')}</span></button>
+        <button class="row clickable" id="import-data" type="button"><span class="row-main"><span class="row-title">导入数据</span></span><span class="row-value">覆盖 / 融合</span><span class="chevron">${ic('chevron')}</span></button>
+        <input type="file" id="import-file" accept=".json,application/json,text/plain" hidden>
+      </div>
+      <div class="section-footer">可在 Android 与网页版之间互通。覆盖会替换本机全部数据；融合会合并记录与存档。</div>
 
       <div class="section-header">题库</div>
       <div class="card">
@@ -1078,6 +1443,45 @@ function bindSettings() {
     renderApp(true);
     toast('已删除全部存档');
   }));
+
+  const fileInput = $('#import-file');
+  $('#export-data')?.addEventListener('click', async () => {
+    try {
+      exportBackupFile();
+      toast('已导出备份');
+    } catch (err) {
+      await showDialog({ title: '导出失败', message: err?.message || '无法创建备份文件。', actions: [{ label: '知道了', value: 'ok', role: 'cancel' }] });
+    }
+  });
+  $('#import-data')?.addEventListener('click', () => fileInput?.click());
+  fileInput?.addEventListener('change', async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!file) return;
+    try {
+      if (file.size > 5 * 1024 * 1024) throw new Error('备份文件超过 5MB，无法导入。');
+      const text = await file.text();
+      let raw;
+      try { raw = JSON.parse(text); } catch (_) { throw new Error('备份文件不是有效的 JSON。'); }
+      const parsed = normalizeBackupObject(raw);
+      const totalSaves = parsed.quizSaves.length + parsed.knowledgeSaves.length + parsed.termSaves.length;
+      const mode = await showDialog({
+        title: '导入数据',
+        message: `备份包含 ${Object.keys(parsed.questionRecords).length} 道题的答题记录、${totalSaves} 个存档。\n\n覆盖导入：替换本机全部数据（含设置）。\n融合导入：累加答题记录；同一 ID 的存档保留较新的一份；保留本机设置。`,
+        actions: [
+          { label: '取消', value: null, role: 'cancel' },
+          { label: '覆盖导入', value: 'overwrite', role: 'destructive' },
+          { label: '融合导入', value: 'merge', role: 'primary' },
+        ],
+      });
+      if (mode !== 'overwrite' && mode !== 'merge') return;
+      const result = applyBackupImport(parsed, mode);
+      renderApp(true);
+      await showDialog({ title: '导入成功', message: result.message, actions: [{ label: '好的', value: 'ok', role: 'cancel' }] });
+    } catch (err) {
+      await showDialog({ title: '导入失败', message: err?.message || '无法读取所选文件。', actions: [{ label: '知道了', value: 'ok', role: 'cancel' }] });
+    }
+  });
 }
 
 // ---------- search ----------
@@ -1092,6 +1496,7 @@ function renderSearchScreen() {
 
 function bindSearch() {
   bindBackButtons();
+  searchFilter = 'all';
   const input = $('#search-input');
   input?.addEventListener('input', updateSearchResults);
   updateSearchResults();
@@ -1114,28 +1519,42 @@ function updateSearchResults() {
   const quizMatches = sortSaves(state.quizSaves).filter(s => searchMatch(displayName(s), q) || searchMatch(MODE_LABEL[s.mode], q));
   const knowMatches = sortSaves(state.knowledgeSaves).filter(s => searchMatch(displayName(s), q) || searchMatch('知识点速记 速记', q));
   const termMatches = sortSaves(state.termSaves).filter(s => searchMatch(displayName(s), q) || searchMatch('名词解释 名词', q));
-  const sections = [];
-  if (qMatches.length) {
-    const rows = qMatches.slice(0, 40).map(x => `<button class="row clickable" data-search-q="${x.id}" type="button"><span class="row-main"><span class="row-title">${esc(x.stem)}</span></span><span class="row-value">答案 ${lettersOf(x.answers)}</span><span class="chevron">${ic('chevron')}</span></button>`);
-    sections.push(`<div class="section-header">题目 · ${qMatches.length}${qMatches.length > 40 ? '（显示前 40 条）' : ''}</div>${resultRowsHtml(rows)}`);
-  }
-  if (quizMatches.length) {
-    const rows = quizMatches.slice(0, 20).map(s => `<button class="row clickable" data-search-save="quiz:${esc(s.id)}" type="button"><span class="row-main"><span class="row-title">${esc(displayName(s))}</span></span><span class="row-value">${esc(MODE_LABEL[s.mode])}</span><span class="chevron">${ic('chevron')}</span></button>`);
-    sections.push(`<div class="section-header">刷题存档 · ${quizMatches.length}</div>${resultRowsHtml(rows)}`);
-  }
-  if (knowMatches.length) {
-    const rows = knowMatches.slice(0, 20).map(s => `<button class="row clickable" data-search-save="knowledge:${esc(s.id)}" type="button"><span class="row-main"><span class="row-title">${esc(displayName(s))}</span></span><span class="row-value">${knowledgeMasteredCount(s)}/${knowledge.length}</span><span class="chevron">${ic('chevron')}</span></button>`);
-    sections.push(`<div class="section-header">知识点存档 · ${knowMatches.length}</div>${resultRowsHtml(rows)}`);
-  }
-  if (termMatches.length) {
-    const rows = termMatches.slice(0, 20).map(s => `<button class="row clickable" data-search-save="term:${esc(s.id)}" type="button"><span class="row-main"><span class="row-title">${esc(displayName(s))}</span></span><span class="row-value">${termSeenCount(s)}/${terms.length}</span><span class="chevron">${ic('chevron')}</span></button>`);
-    sections.push(`<div class="section-header">名词存档 · ${termMatches.length}</div>${resultRowsHtml(rows)}`);
-  }
-  if (!sections.length) {
+  const counts = {
+    all: qMatches.length + quizMatches.length + knowMatches.length + termMatches.length,
+    questions: qMatches.length,
+    quiz: quizMatches.length,
+    knowledge: knowMatches.length,
+    terms: termMatches.length,
+  };
+  const filters = [['all', '全部'], ['questions', '题目'], ['quiz', '刷题'], ['knowledge', '知识点'], ['terms', '名词']];
+  const chipHtml = `<div class="chip-row" role="tablist" aria-label="搜索结果分类">${filters.map(([key, label]) => `<button type="button" role="tab" aria-selected="${searchFilter === key}" class="chip ${searchFilter === key ? 'active' : ''}" data-search-filter="${key}">${label} ${counts[key]}</button>`).join('')}</div>`;
+  if (counts.all === 0) {
     box.innerHTML = emptyState('没有找到相关内容', '换个关键词试试。');
     return;
   }
-  box.innerHTML = `<div class="results">${sections.join('')}</div>`;
+  if (!Object.prototype.hasOwnProperty.call(counts, searchFilter)) searchFilter = 'all';
+  const sections = [];
+  if ((searchFilter === 'all' || searchFilter === 'questions') && qMatches.length) {
+    const rows = qMatches.slice(0, 40).map(x => `<button class="row clickable" data-search-q="${x.id}" type="button"><span class="row-main"><span class="row-title">${esc(x.stem)}</span></span><span class="row-value">答案 ${lettersOf(x.answers)}</span><span class="chevron">${ic('chevron')}</span></button>`);
+    sections.push(`<div class="section-header">题目 · ${qMatches.length}${qMatches.length > 40 ? '（显示前 40 条）' : ''}</div>${resultRowsHtml(rows)}`);
+  }
+  if ((searchFilter === 'all' || searchFilter === 'quiz') && quizMatches.length) {
+    const rows = quizMatches.slice(0, 20).map(s => `<button class="row clickable" data-search-save="quiz:${esc(s.id)}" type="button"><span class="row-main"><span class="row-title">${esc(displayName(s))}</span></span><span class="row-value">${esc(MODE_LABEL[s.mode])}</span><span class="chevron">${ic('chevron')}</span></button>`);
+    sections.push(`<div class="section-header">刷题存档 · ${quizMatches.length}</div>${resultRowsHtml(rows)}`);
+  }
+  if ((searchFilter === 'all' || searchFilter === 'knowledge') && knowMatches.length) {
+    const rows = knowMatches.slice(0, 20).map(s => `<button class="row clickable" data-search-save="knowledge:${esc(s.id)}" type="button"><span class="row-main"><span class="row-title">${esc(displayName(s))}</span></span><span class="row-value">${knowledgeMasteredCount(s)}/${knowledge.length}</span><span class="chevron">${ic('chevron')}</span></button>`);
+    sections.push(`<div class="section-header">知识点存档 · ${knowMatches.length}</div>${resultRowsHtml(rows)}`);
+  }
+  if ((searchFilter === 'all' || searchFilter === 'terms') && termMatches.length) {
+    const rows = termMatches.slice(0, 20).map(s => `<button class="row clickable" data-search-save="term:${esc(s.id)}" type="button"><span class="row-main"><span class="row-title">${esc(displayName(s))}</span></span><span class="row-value">${termSeenCount(s)}/${terms.length}</span><span class="chevron">${ic('chevron')}</span></button>`);
+    sections.push(`<div class="section-header">名词存档 · ${termMatches.length}</div>${resultRowsHtml(rows)}`);
+  }
+  box.innerHTML = `${chipHtml}<div class="results">${sections.length ? sections.join('') : emptyState('这个分类下没有结果', '切换其他分类试试。')}</div>`;
+  $$('[data-search-filter]', box).forEach(btn => btn.addEventListener('click', () => {
+    searchFilter = btn.dataset.searchFilter;
+    updateSearchResults();
+  }));
   $$('[data-search-q]', box).forEach(btn => btn.addEventListener('click', () => {
     const x = qById.get(Number(btn.dataset.searchQ)); if (!x) return;
     showDialog({ title: '题目', message: `${x.stem}\n\n${x.options.map((o, i) => `${String.fromCharCode(65 + i)}. ${o}`).join('\n')}\n\n正确答案：${lettersOf(x.answers)}`, actions: [{ label: '关闭', value: 'ok', role: 'cancel' }] });
@@ -1346,6 +1765,7 @@ function renderApp(keepTimers = false) {
     case 'mode': html = renderModeSavesScreen(route.params[0]); break;
     case 'quiz': html = renderQuizScreen(route.params[0]); break;
     case 'result': html = renderResultScreen(route.params[0]); break;
+    case 'review': html = renderReviewScreen(route.params[0]); break;
     case 'knowledgeRun': html = renderKnowledgeRunScreen(route.params[0]); break;
     case 'termRun': html = renderTermRunScreen(route.params[0]); break;
     case 'search': html = renderSearchScreen(); break;
@@ -1369,6 +1789,7 @@ function bindForRoute(route) {
     case 'mode': bindModeSaves(route.params[0]); break;
     case 'quiz': bindQuiz(); break;
     case 'result': bindResult(); break;
+    case 'review': bindReview(); break;
     case 'knowledgeRun': bindKnowledgeRun(); break;
     case 'termRun': bindTermRun(); break;
     case 'search': bindSearch(); break;

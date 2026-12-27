@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.18';
+export const APP_VERSION = '1.19';
 export const BANK_VERSION = '1.6';
 export const STORAGE_KEY = 'junli_web_v1';
 export const FORM_ENDPOINT = 'https://formsubmit.co/ajax/fefd9a52529fdb8abd5a26d33ed06ed4';

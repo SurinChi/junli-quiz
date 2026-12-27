@@ -1,4 +1,4 @@
-const CACHE = 'junli-web-v5';
+const CACHE = 'junli-web-v6';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ const ASSETS = [
   './app.js',
   './manifest.webmanifest',
   './assets/avatar.png',
+  './assets/chunli.jpg',
   './assets/favicon.png',
   './assets/apple-touch-icon.png',
   './assets/icon-192.png',
