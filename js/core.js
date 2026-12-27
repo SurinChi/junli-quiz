@@ -132,10 +132,16 @@ export function loadState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return def;
     const parsed = JSON.parse(raw);
+    const settings = { ...def.settings, ...(parsed.settings || {}) };
+    // 旧版本的默认停留时间是 3.0 秒。已有设置里正好是这个旧默认值时，一次性迁移到新默认 0.7 秒；用户自定义过的其他值不变。
+    if (parsed.settings && !parsed.settings.autoAdvanceDefaultMigrated && Number(settings.autoAdvanceSeconds) === 3) {
+      settings.autoAdvanceSeconds = def.settings.autoAdvanceSeconds;
+    }
+    settings.autoAdvanceDefaultMigrated = true;
     return {
       ...def,
       ...parsed,
-      settings: { ...def.settings, ...(parsed.settings || {}) },
+      settings,
       questionRecords: parsed.questionRecords && typeof parsed.questionRecords === 'object' ? parsed.questionRecords : {},
       quizSaves: Array.isArray(parsed.quizSaves) ? parsed.quizSaves : [],
       knowledgeSaves: Array.isArray(parsed.knowledgeSaves) ? parsed.knowledgeSaves : [],
