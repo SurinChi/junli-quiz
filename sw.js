@@ -1,4 +1,4 @@
-const CACHE = 'junli-web-v3';
+const CACHE = 'junli-web-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -18,7 +18,10 @@ const ASSETS = [
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE)
-      .then(cache => cache.addAll(ASSETS))
+      .then(cache => Promise.all(ASSETS.map(async url => {
+        const response = await fetch(url, { cache: 'no-store' });
+        if (response.ok) await cache.put(url, response);
+      })))
       .then(() => self.skipWaiting())
   );
 });
@@ -39,8 +42,8 @@ self.addEventListener('fetch', event => {
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     try {
-      const response = await fetch(request);
-      if (response && response.ok) cache.put(request, response.clone()).catch(() => {});
+      const response = await fetch(request, { cache: 'no-store' });
+      if (response && response.ok) cache.put(request.url, response.clone()).catch(() => {});
       return response;
     } catch (_) {
       const cached = await cache.match(request);
