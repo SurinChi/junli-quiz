@@ -2,8 +2,6 @@ export const APP_VERSION = '1.18';
 export const BANK_VERSION = '1.6';
 export const STORAGE_KEY = 'junli_web_v1';
 export const FORM_ENDPOINT = 'https://formsubmit.co/ajax/fefd9a52529fdb8abd5a26d33ed06ed4';
-export const RELEASES_API = 'https://gitee.com/api/v5/repos/surinchi/junli-quiz-releases/releases?direction=desc&per_page=30';
-export const REPO_URL = 'https://gitee.com/surinchi/junli-quiz-releases';
 export const SITE_URL = 'https://surinchi.github.io/junli-quiz/';
 export const RANDOM_COUNT = 20;
 export const EXAM_COUNT = 100;
@@ -106,18 +104,6 @@ export function formatClock(ms) {
 export function displayName(save) {
   return (save.name || '').trim() || formatTime(save.createdAt);
 }
-export function parseVersion(text) {
-  const m = String(text || '').match(/\d+(?:\.\d+)*/);
-  return m ? m[0].split('.').map(Number) : null;
-}
-export function compareVersion(a, b) {
-  const n = Math.max(a.length, b.length);
-  for (let i = 0; i < n; i++) {
-    const d = (a[i] || 0) - (b[i] || 0);
-    if (d) return d < 0 ? -1 : 1;
-  }
-  return 0;
-}
 export function lettersOf(answers) {
   return [...answers].sort((a, b) => a - b).map(i => String.fromCharCode(65 + i)).join('、');
 }
@@ -127,12 +113,11 @@ export function defaultState() {
     onboarded: false,
     settings: {
       autoAdvanceEnabled: true,
-      autoAdvanceSeconds: 3.0,
+      autoAdvanceSeconds: 0.7,
       saveCardShowAccuracy: true,
       saveCardShowTime: false,
       saveCardShowStatus: false,
       saveCardShowProgress: true,
-      updateCheckMode: 'startup',
     },
     questionRecords: {},
     quizSaves: [],

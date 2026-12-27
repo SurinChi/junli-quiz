@@ -1,4 +1,4 @@
-const CACHE = 'junli-web-v1';
+const CACHE = 'junli-web-v2';
 const ASSETS = [
   './',
   './index.html',

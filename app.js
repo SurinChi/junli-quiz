@@ -1,8 +1,8 @@
 import {
-  APP_VERSION, BANK_VERSION, FORM_ENDPOINT, RELEASES_API, REPO_URL, SITE_URL, RANDOM_COUNT, EXAM_COUNT,
+  APP_VERSION, BANK_VERSION, FORM_ENDPOINT, SITE_URL, RANDOM_COUNT, EXAM_COUNT,
   EXAM_DURATION_MS, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MODES, MODE_ORDER, MODE_LABEL,
   ico, esc, $, $$, round1, clamp, uid, shuffle, formatTime, formatDuration, formatSize,
-  formatClock, displayName, parseVersion, compareVersion, lettersOf, state, saveState, saveStateSoon,
+  formatClock, displayName, lettersOf, state, saveState, saveStateSoon,
   toast, showDialog, inputDialog, sortSaves, modeTitle,
 } from './js/core.js';
 
@@ -24,15 +24,13 @@ let revealedTermId = null;
 let intervals = new Set();
 let activeTiming = null;
 let quizRuntime = null;
-let updateUi = { busy: false, value: '' };
-let startupChecked = false;
 let suppressClickUntil = 0;
 
 const AGREEMENT_SECTIONS = [
   ['一、服务内容', '“军理刷题”网页版是一款在浏览器本地运行的军事理论学习工具，提供单项选择题练习、知识点速记、名词解释和本地学习记录。题库与学习资料仅供学习参考，不代表官方答案。'],
   ['二、使用方式', '本站无需注册账号，也不提供在线账号服务。请按自己的学习需要合理使用；请勿将本站用于考试作弊或其他违反法律法规和考场规则的用途。'],
   ['三、本地数据', '答题记录、存档和设置只保存在当前浏览器的本地存储（localStorage）中。你可以通过设置页或浏览器清除站点数据来删除它们；清除浏览器数据、更换浏览器或更换设备后不会同步。'],
-  ['四、联网与数据', '只有以下操作会联网：检查更新会读取 Gitee 上的发行版信息；反馈和题库更新只在你点击发送时，把你填写的内容、应用版本、题库版本、浏览器信息和主动添加的附件通过 FormSubmit 发到作者邮箱。本站不会上传你的学习记录。'],
+  ['四、联网与数据', '只有反馈和题库更新会在你点击发送时联网：把你填写的内容、应用版本、题库版本、浏览器信息和主动添加的附件通过 FormSubmit 发到作者邮箱。本站不会上传你的学习记录。'],
   ['五、内容与责任', '我们尽力校对题库和知识点，但不保证全部内容完全无误。请自行判断并合理使用；因依赖本站内容或使用本站产生的后果，由使用者自行承担。'],
   ['六、协议变更', '本协议可能随版本更新而调整。协议更新后继续使用本站，即表示你接受更新后的内容；如不同意，请停止使用。'],
 ];
@@ -231,7 +229,6 @@ function bindOobe() {
     saveState();
     history.replaceState(null, '', '#/practice');
     renderApp(false);
-    maybeStartupUpdateCheck();
   });
 }
 
@@ -249,7 +246,7 @@ function renderPracticeScreen() {
     </button>`;
   }).join('');
   return screenWrap(`${topbarRoot()}<h1 class="large-title">刷题</h1>
-    <div class="content"><div class="section-header">练习模式</div><div class="card">${rows}</div></div>${tabbar('practice')}`, 'with-tab');
+    <div class="content"><div class="section-header">练习模式</div><div class="card mode-card">${rows}</div></div>${tabbar('practice')}`, 'with-tab');
 }
 
 function renderKnowledgeListScreen() {
@@ -783,7 +780,7 @@ function renderResultScreen(id) {
     ? (save.autoSubmitted ? '考试时间到，已自动交卷。' : '模拟考试已完成。')
     : '练习已完成。';
   return screenWrap(`${topbarBack(isExam ? '考试结果' : '练习结果', parent)}
-    <div class="content">
+    <div class="content narrow">
       <div class="result-hero">
         <div class="result-ring" style="--p:${pct}"><div class="result-center"><div class="result-correct">${correct}</div><div class="result-total">/ ${total} 题</div></div></div>
         <div class="result-msg">${msg}</div>
@@ -847,7 +844,7 @@ function renderKnowledgeRunScreen(id) {
     <button class="btn glass" id="know-skip">跳过</button>`
     : emptyState('全部记住了', `已记 ${total} 条。`, '<button class="btn primary" id="know-back">返回列表</button>');
   return screenWrap(`${topbarBack('知识点速记', '#/knowledge', `已记 ${mastered} / ${total} 条`)}
-    <div class="content">
+    <div class="content narrow">
       <div class="hero-progress"><i style="width:${prog}%"></i></div>
       ${body}
     </div>`);
@@ -927,7 +924,7 @@ function renderTermRunScreen(id) {
     </div></div>`;
   }
   return screenWrap(`${topbarBack('名词解释', '#/terms', complete ? `第 ${(save.rounds || 0) + 1} 轮 · 本轮已完成` : `第 ${(save.rounds || 0) + 1} 轮 · 本轮已看 ${seen} / ${total}`)}
-    <div class="content">
+    <div class="content narrow">
       <div class="hero-progress"><i style="width:${prog}%"></i></div>
       ${cardBody}
     </div>`);
@@ -977,7 +974,7 @@ function renderSettingsScreen() {
   const fill = Math.round(Number(s.autoAdvanceSeconds) / 10 * 100);
   const counts = { quiz: state.quizSaves.length, knowledge: state.knowledgeSaves.length, term: state.termSaves.length };
   return screenWrap(`${topbarBack('设置', returnHash || '#/practice')}
-    <div class="content">
+    <div class="content narrow">
       <div class="section-header">答题设置</div>
       <div class="card">
         <div class="row"><span class="row-main"><span class="row-title">答对后自动下一题</span></span><label class="switch"><input type="checkbox" id="set-auto-enabled" ${s.autoAdvanceEnabled ? 'checked' : ''}><span class="switch-track"></span><span class="switch-thumb"></span></label></div>
@@ -1007,16 +1004,6 @@ function renderSettingsScreen() {
         <button class="row clickable destructive ${counts.term ? '' : 'disabled'}" data-clear="term" type="button" ${counts.term ? '' : 'disabled'}><span class="row-main"><span class="row-title">删除全部名词解释存档</span></span><span class="row-value">${counts.term} 个</span></button>
       </div>
       <div class="section-footer">删除后无法恢复。</div>
-
-      <div class="section-header">更新</div>
-      <div class="card">
-        <div class="row"><span class="row-main"><span class="row-title">当前版本</span></span><span class="row-value">${APP_VERSION}</span></div>
-        <button class="row clickable" id="check-update" type="button"><span class="row-main"><span class="row-title">检查更新</span></span><span class="row-value" id="update-status">${esc(updateUi.value || '')}</span><span class="chevron">${ic('chevron')}</span></button>
-        <div class="reminder-block"><div class="reminder-label">更新提醒</div><div class="segmented" style="margin:10px 0 0">
-          <button type="button" data-update-mode="startup" class="${s.updateCheckMode === 'startup' ? 'active' : ''}">启动时</button>
-          <button type="button" data-update-mode="never" class="${s.updateCheckMode === 'never' ? 'active' : ''}">永不</button>
-        </div></div>
-      </div>
 
       <div class="section-header">题库</div>
       <div class="card">
@@ -1054,7 +1041,7 @@ function bindSettings() {
   slider?.addEventListener('change', () => { s.autoAdvanceSeconds = round1(Number(slider.value)); saveState(); });
   exactRow?.addEventListener('click', async () => {
     const v = await inputDialog({
-      title: '精确输入停留时间', message: '请输入 0 到 10 秒，最多一位小数。', initial: Number(s.autoAdvanceSeconds).toFixed(1), placeholder: '3.0', maxLength: 4, inputMode: 'decimal', okLabel: '确定',
+      title: '精确输入停留时间', message: '请输入 0 到 10 秒，最多一位小数。', initial: Number(s.autoAdvanceSeconds).toFixed(1), placeholder: '0.7', maxLength: 4, inputMode: 'decimal', okLabel: '确定',
       validate: txt => /^\d+(\.\d)?$/.test(txt.trim()) && Number(txt) >= 0 && Number(txt) <= 10,
       errorText: '请输入 0 到 10 之间的数字（最多一位小数）。',
     });
@@ -1091,84 +1078,13 @@ function bindSettings() {
     renderApp(true);
     toast('已删除全部存档');
   }));
-  $('#check-update')?.addEventListener('click', () => { checkForUpdate(false); });
-  $$('[data-update-mode]').forEach(btn => btn.addEventListener('click', () => {
-    s.updateCheckMode = btn.dataset.updateMode === 'never' ? 'never' : 'startup';
-    saveState();
-    renderApp(true);
-  }));
-}
-
-function refreshUpdateStatusDom() {
-  const el = document.getElementById('update-status');
-  if (el) el.textContent = updateUi.value || '';
-}
-
-function showUpdateAvailable(best) {
-  const message = `当前版本 ${APP_VERSION}，最新版本 ${best.versionName}。${best.notes ? `\n\n${best.notes}` : ''}`;
-  showDialog({
-    title: '发现新版本', message,
-    actions: [
-      { label: '稍后', value: 'later', role: 'cancel' },
-      { label: '下载 APK', value: 'download', role: 'primary', onClick: () => { window.open(best.downloadUrl, '_blank', 'noopener'); } },
-    ],
-  });
-}
-
-async function checkForUpdate(auto) {
-  if (updateUi.busy) return;
-  updateUi.busy = true;
-  updateUi.value = '正在检查…';
-  refreshUpdateStatusDom();
-  try {
-    const res = await fetch(RELEASES_API, { headers: { Accept: 'application/json' } });
-    if (!res.ok) throw new Error(`服务器返回 HTTP ${res.status}`);
-    const releases = await res.json();
-    if (!Array.isArray(releases) || !releases.length) throw new Error('Gitee 仓库还没有发布版本');
-    let best = null;
-    for (const rel of releases) {
-      if (rel.prerelease) continue;
-      const v = parseVersion(rel.tag_name) || parseVersion(rel.name);
-      if (!v) continue;
-      const asset = (rel.assets || []).find(a => String(a.name || '').toLowerCase().endsWith('.apk') && a.browser_download_url);
-      if (!asset) continue;
-      if (!best || compareVersion(v, best.version) > 0) {
-        best = { version: v, versionName: String(rel.tag_name || rel.name).replace(/^[vV]/, ''), downloadUrl: asset.browser_download_url, notes: String(rel.body || '').trim().slice(0, 800) };
-      }
-    }
-    if (!best) throw new Error('还没有找到带 APK 附件的发行版');
-    const current = parseVersion(APP_VERSION) || [];
-    if (compareVersion(best.version, current) > 0) {
-      updateUi.value = `发现 ${best.versionName}`;
-      showUpdateAvailable(best);
-    } else {
-      updateUi.value = '已是最新';
-      if (!auto) {
-        await showDialog({ title: '已是最新版本', message: `当前版本 ${APP_VERSION} 已经是最新版本。`, actions: [{ label: '好的', value: 'ok', role: 'cancel' }] });
-      }
-    }
-  } catch (err) {
-    updateUi.value = '';
-    if (!auto) {
-      await showDialog({ title: '检查更新失败', message: err?.message || '请检查网络后重试。', actions: [{ label: '知道了', value: 'ok', role: 'cancel' }] });
-    }
-  } finally {
-    updateUi.busy = false;
-    refreshUpdateStatusDom();
-  }
-}
-
-function maybeStartupUpdateCheck() {
-  if (!state.onboarded || state.settings.updateCheckMode !== 'startup' || startupChecked) return;
-  startupChecked = true;
-  setTimeout(() => checkForUpdate(true), 800);
 }
 
 // ---------- search ----------
 
 function renderSearchScreen() {
   return screenWrap(`${topbarBack('搜索', returnHash || '#/practice')}
-    <div class="content">
+    <div class="content narrow">
       <div class="card"><div class="form-pad"><input class="field search-input" id="search-input" type="search" placeholder="搜索题目、存档、知识点、名词" autocomplete="off" enterkeyhint="search"></div></div>
       <div id="search-results"></div>
     </div>`);
@@ -1234,7 +1150,7 @@ function updateSearchResults() {
 
 function renderAgreementScreen() {
   return screenWrap(`${topbarBack('用户协议', returnHash || '#/practice')}
-    <div class="content"><div class="card"><div class="form-pad agree-section">
+    <div class="content narrow"><div class="card"><div class="form-pad agree-section">
       ${AGREEMENT_SECTIONS.map(([h, b]) => `<h2>${esc(h)}</h2><p>${esc(b)}</p>`).join('')}
     </div></div></div>`);
 }
@@ -1242,7 +1158,7 @@ function renderAgreementScreen() {
 function renderLicensesScreen() {
   const rows = LICENSE_ENTRIES.map(([name, lic, url], i) => `<button class="row clickable" data-license="${i}" type="button"><span class="row-main"><span class="row-title">${esc(name)}</span></span><span class="row-value">${esc(lic)}</span><span class="chevron">${ic('chevron')}</span></button>`).join('');
   return screenWrap(`${topbarBack('开源软件许可', returnHash || '#/practice', '本站使用的开源组件')}
-    <div class="content"><div class="card">${rows}</div><div class="section-footer">本站为纯静态网页，不使用第三方 JavaScript 库；界面风格参考 Mochi Compose。</div></div>`);
+    <div class="content narrow"><div class="card">${rows}</div><div class="section-footer">本站为纯静态网页，不使用第三方 JavaScript 库；界面风格参考 Mochi Compose。</div></div>`);
 }
 function bindLicenses() {
   bindBackButtons();
@@ -1306,7 +1222,7 @@ function setButtonBusy(btn, busy, busyText, idleText) {
 
 function renderFeedbackScreen() {
   return screenWrap(`${topbarBack('反馈', returnHash || '#/practice')}
-    <div class="content">
+    <div class="content narrow">
       <div class="section-header">反馈内容</div>
       <div class="card"><div class="form-pad form-stack">
         <div><textarea class="field" id="fb-content" maxlength="2000" placeholder="遇到的问题或建议"></textarea><div class="field-meta"><span id="fb-count">0</span> / 2000</div></div>
@@ -1352,7 +1268,7 @@ function updateBankFilesUI() {
 function renderBankUpdateScreen() {
   bankFiles = [];
   return screenWrap(`${topbarBack('题库更新', returnHash || '#/practice')}
-    <div class="content">
+    <div class="content narrow">
       <div class="section-header">更新说明</div>
       <div class="card"><div class="form-pad form-stack">
         <div><textarea class="field" id="bank-content" maxlength="4000" placeholder="补充或修正的题目、选项、答案或知识点"></textarea><div class="field-meta"><span id="bank-count">0</span> / 4000</div></div>
@@ -1514,7 +1430,6 @@ async function init() {
   if (!location.hash || location.hash === '#/' || location.hash === '#') history.replaceState(null, '', '#/practice');
   window.addEventListener('hashchange', () => renderApp(false));
   renderApp(false);
-  maybeStartupUpdateCheck();
   if ('serviceWorker' in navigator && !location.search.includes('nosw')) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
   }
