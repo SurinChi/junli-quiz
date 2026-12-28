@@ -1,0 +1,7 @@
+# 上游源码镜像（由 bootstrap 脚本浅克隆，不提交进本仓库）
+upstream/
+
+# Gradle / Kotlin 构建产物
+.gradle/
+build/
+kotlin-js-store/
