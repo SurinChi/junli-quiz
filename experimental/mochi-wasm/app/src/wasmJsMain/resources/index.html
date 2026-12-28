@@ -100,9 +100,13 @@
 </head>
 <body style="margin:0;height:100dvh;overflow:hidden;overscroll-behavior:none;background:#f2f2f7">
   <div id="mochi" style="position:relative;width:100%;height:100%;touch-action:none"></div>
-  <div id="boot" style="position:fixed;inset:0;z-index:10;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1c1c1e;background:#f2f2f7">
+  <div id="boot" style="position:fixed;inset:0;z-index:10;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1c1c1e;background:#f2f2f7">
     <div style="font-size:28px;font-weight:700">军理刷题</div>
-    <div style="font-size:14px;color:#6c6c70">正在加载题库…</div>
+    <div id="boot-text" style="font-size:14px;color:#6c6c70">正在加载题库…</div>
+    <div id="boot-actions" style="display:none;flex-direction:column;align-items:center;gap:10px;margin-top:14px;pointer-events:auto">
+      <button id="boot-retry" type="button" style="min-width:140px;padding:10px 18px;border:0;border-radius:10px;background:#007aff;color:#fff;font-size:14px;font-weight:600">重新加载</button>
+      <button id="boot-legacy" type="button" style="min-width:140px;padding:10px 18px;border:0;border-radius:10px;background:#e5e5ea;color:#1c1c1e;font-size:14px;font-weight:600">先用旧版</button>
+    </div>
   </div>
   <script>
     (function () {
@@ -124,7 +128,10 @@
       // Wasm 画布挂在 Mochi 容器的 Shadow DOM 里，普通 querySelector 找不到，需要递归穿透 shadowRoot。
       // 轮询到画布挂载后淡出启动占位并移除，稍后再注册 Service Worker。
       const boot = document.getElementById('boot');
+      const bootText = document.getElementById('boot-text');
+      const bootActions = document.getElementById('boot-actions');
       const host = document.getElementById('mochi');
+      let bootDone = false;
       function findCanvas(node) {
         if (!node) return null;
         if (node.tagName === 'CANVAS') return node;
@@ -136,8 +143,17 @@
         }
         return null;
       }
+      function showBootActions(message) {
+        if (bootDone || !bootActions) return;
+        if (bootText) bootText.textContent = message;
+        bootActions.style.display = 'flex';
+      }
       function onReady() {
+        if (bootDone) return;
+        bootDone = true;
         clearInterval(poll);
+        clearTimeout(slowTimer);
+        clearTimeout(stuckTimer);
         if (boot && boot.parentNode) {
           boot.style.transition = 'opacity 200ms ease';
           boot.style.opacity = '0';
@@ -148,7 +164,36 @@
       const poll = setInterval(function () {
         if (findCanvas(host)) onReady();
       }, 100);
-      setTimeout(registerSW, 15000);
+      // 首次访问（没有 SW 缓存）需要下载 wasm 与题库，网络较慢时给出提示和退路，
+      // 避免页面长时间停在「正在加载题库…」看起来像彻底打不开。
+      const slowTimer = setTimeout(function () {
+        if (!bootDone && bootText) bootText.textContent = '正在加载题库…网络较慢时可能需要等待片刻';
+      }, 8000);
+      const stuckTimer = setTimeout(function () {
+        showBootActions('加载时间较长，请检查网络后重试，或先使用旧版');
+      }, 20000);
+      // 资源加载失败（wasm / 题库 / 字体等）时立即给出重试与切换旧版的入口
+      window.addEventListener('error', function (e) {
+        const target = e && e.target;
+        if (target && target !== window && (target.tagName === 'SCRIPT' || target.src || target.href)) {
+          showBootActions('资源加载失败，请检查网络后重试，或先使用旧版');
+        }
+      }, true);
+      window.addEventListener('unhandledrejection', function (e) {
+        const reason = e && e.reason;
+        const message = String((reason && (reason.message || reason)) || '');
+        if (/wasm|WebAssembly|fetch|NetworkError|Load failed|Failed to fetch|import/i.test(message)) {
+          showBootActions('资源加载失败，请检查网络后重试，或先使用旧版');
+        }
+      });
+      const retryBtn = document.getElementById('boot-retry');
+      const legacyBtn = document.getElementById('boot-legacy');
+      if (retryBtn) retryBtn.addEventListener('click', function () { location.reload(); });
+      if (legacyBtn) legacyBtn.addEventListener('click', function () {
+        location.replace('./legacy/' + (location.hash || '#/practice'));
+      });
+      // 首屏一直没就绪时不要过早注册 SW 预缓存，避免和 wasm 下载抢带宽（60 秒兜底）
+      setTimeout(registerSW, 60000);
     })();
   </script>
   <script>

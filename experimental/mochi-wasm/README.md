@@ -191,10 +191,17 @@ python -m http.server 8766 --directory ../..
   - 搜索框占位符与空态文案更新为「搜索题目、答案、存档、知识点、名词」/「可以搜索题目、答案、存档、知识点和名词。」。
 - **重要更新公告**：`APP_VERSION` 升至 `1.21`（两版），公告保留原第 1 项「取消二次确认」（内联开关）与第 2 项「优化加载策略」，新增第 3 项「支持切换旧版网站」（旧版为「支持切换新版网站」）与第 4 项「优化查找策略」；新版内容区改用 `MochiDialogScrollContent` 包裹，小屏可滚动；旧版 `.dialog-body` 加 `max-height: 60dvh; overflow-y: auto`。已读 `1.20` 的用户升级后会再次看到本次公告。
 - **旧版 SW**：`legacy/sw.js` 缓存名升至 `junli-web-v8`，清理范围仍只限 `junli-web-*`。
-- 字体子集已重跑（`noto_sans_common.ttf` 2153 字符 / 667 KB，`noto_sans.ttf` 1765 字符 / 799 KB；仍缺 `Ⅱ ① ② ③ ④ 䜣 ￥`），新版重新构建部署：wasm `8bffe053a653aa5bd245.wasm` + `658820f72b4617efb380.wasm`，SW 缓存名 `junli-wasm-e985f36a0c`（20 项预缓存）。
+- 字体子集已重跑（`noto_sans_common.ttf` 2153 字符 / 667 KB，`noto_sans.ttf` 1765 字符 / 799 KB；仍缺 `Ⅱ ① ② ③ ④ 䜣 ￥`），新版重新构建部署：wasm `8bffe053a653aa5bd245.wasm` + `658820f72b4617efb380.wasm`，SW 缓存名 `junli-wasm-e985f36a0c`（20 项预缓存；随后因旧版本升级修复换为 `junli-wasm-d966aa8755`）。
 - 实测（无头 Chrome 430×900）：新版/旧版 4 项公告显示、知道了写 `1.21` 且刷新不再弹；搜索「马神甫事件」（仅正确答案命中）两版均列出题目 2 条；「武装颠覆」两版均列出题目 1 / 知识点 2 / 名词解释 1，点击知识点与名词条目弹窗内容完整；「国防」两版均出现知识点与名词结果；旧版 chip 分类过滤正常；无控制台报错。
 
 ## 与生产版的关系
 
 - 题库 JSON 与备份格式（`formatVersion=1`）继续复用根目录 `data/` 与 `localStorage['junli_web_v1']`。
 - 生产版旧文件已移至 `legacy/`，根目录由新版接管。
+
+
+## 1.21 修复（2026-12-28 晚）
+
+- **旧版本设备升级后打不开**：根因是 `sw.template.js` 安装预缓存时 `fetch(url)` 走默认 HTTP 缓存；旧版 SW 升级时 GitHub Pages 的 `Cache-Control: max-age=600` 让新 SW 把旧 `app.js`（引用已删除的旧 wasm，如 `de0887ddee37189a99b8.wasm`）缓存进新 SW，10 分钟后重新进入请求旧 wasm 404，页面卡在「正在加载题库…」。修复：预缓存中非 wasm 文件（`index.html`、`app.js`、字体、题库、图标等）改用 `fetch(url, { cache: 'no-store' })` 强制拉最新版；带哈希的 wasm 仍复用 HTTP 缓存。`deploy.mjs` 的缓存名哈希加入 `sw.template.js` 内容，模板策略变化也会换新缓存名。已坏用户发布后重新进入（首次安装新 SW、再次进入生效）即可自动恢复。
+- **启动兜底**（`index.html`）：8 秒未就绪提示网络较慢；20 秒或资源加载失败时显示「重新加载 / 先用旧版」按钮；SW 兜底注册从 15 秒延到 60 秒，避免与首屏 wasm 抢带宽。
+- 本次只改入口页与 SW 模板/部署脚本，wasm 与字体未变；最终 SW 缓存名 `junli-wasm-d966aa8755`（20 项预缓存）。

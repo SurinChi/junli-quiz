@@ -7,7 +7,7 @@
 //   - 题库 JSON：stale-while-revalidate（先用缓存立即响应，后台拉新写回，题库更新下次打开生效）
 //   - 其它同源静态资源：缓存优先，未命中再走网络并回填
 //   - /legacy/ 路径完全不拦截，交给旧版自己的 SW；?nosw 调试页面直接走网络
-const CACHE = 'junli-wasm-e985f36a0c';
+const CACHE = 'junli-wasm-d966aa8755';
 const PRECACHE = [
   "index.html",
   "app.js",
@@ -40,8 +40,12 @@ self.addEventListener('install', (event) => {
     await Promise.all(PRECACHE.map(async (path) => {
       const url = abs(path);
       try {
-        // 默认缓存模式：首次访问时页面已下载过的文件可直接命中 HTTP 缓存，不会重复下载
-        const response = await fetch(url);
+        // wasm 文件名带构建哈希，可以复用 HTTP 缓存；
+        // 其余同名文件（index.html / app.js / 字体 / 题库等）必须绕过 HTTP 缓存强制拉最新版：
+        // GitHub Pages 的 Cache-Control: max-age=600 会让旧 SW 升级时把旧 app.js（引用已删除的旧 wasm）
+        // 缓存进新 SW，导致重新进入时旧 wasm 404、页面一直卡在启动占位。
+        const cacheMode = /^[0-9a-f]{20}\.wasm$/.test(path) ? 'default' : 'no-store';
+        const response = await fetch(url, { cache: cacheMode });
         if (response && response.ok) await cache.put(url, response);
       } catch (_) {}
     }));

@@ -85,7 +85,8 @@ for (const shared of [
   if (existsSync(join(repo, shared))) precache.push(shared);
 }
 
-// 3. 用预缓存文件内容计算构建哈希（任一文件变化都会换新的缓存名）
+// 3. 用预缓存文件内容 + SW 模板内容计算构建哈希（任一文件或 SW 策略变化都会换新的缓存名）
+const template = readFileSync(join(project, 'sw.template.js'), 'utf8');
 const hash = createHash('sha256');
 let totalBytes = 0;
 for (const rel of precache) {
@@ -94,9 +95,9 @@ for (const rel of precache) {
   hash.update(rel).update('\0').update(buf);
   totalBytes += buf.length;
 }
+hash.update('sw.template.js\0').update(template);
 const cacheName = `junli-wasm-${hash.digest('hex').slice(0, 10)}`;
 
-const template = readFileSync(join(project, 'sw.template.js'), 'utf8');
 const sw = template
   .replaceAll('__CACHE_NAME__', cacheName)
   .replace('__PRECACHE__', JSON.stringify(precache, null, 2));
