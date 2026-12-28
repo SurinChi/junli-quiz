@@ -2,11 +2,139 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>军理刷题 · Mochi Wasm 实验</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#131316" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="军理刷题 · 军事理论单项选择题练习、知识点速记和名词解释">
+  <title>军理刷题</title>
+  <link rel="icon" href="./assets/favicon.png" type="image/png">
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <script>
+    // 兜底：少数浏览器 / WebView 的 navigator.languages 可能带非法标签（例如 "zh;q=0.9"），
+    // Compose 用 new Intl.Locale(tag) 解析时会抛 RangeError 导致整页白屏，这里提前过滤掉非法项
+    (function () {
+      try {
+        const raw = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'zh-CN'];
+        const clean = [];
+        for (let i = 0; i < raw.length; i++) {
+          try { new Intl.Locale(raw[i]); clean.push(raw[i]); } catch (_) {}
+        }
+        if (!clean.length) clean.push('zh-CN');
+        if (clean.length !== raw.length) {
+          Object.defineProperty(navigator, 'languages', { get: function () { return clean; } });
+          if (clean.indexOf(navigator.language) < 0) Object.defineProperty(navigator, 'language', { get: function () { return clean[0]; } });
+        }
+      } catch (_) {}
+    })();
+  </script>
 </head>
-<body style="margin:0;height:100dvh;overflow:hidden;background:#f2f2f7">
-  <div id="mochi" style="width:100%;height:100%;touch-action:none"></div>
+<body style="margin:0;height:100dvh;overflow:hidden;overscroll-behavior:none;background:#f2f2f7">
+  <div id="mochi" style="position:relative;width:100%;height:100%;touch-action:none">
+    <div id="boot" style="position:absolute;inset:0;z-index:10;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1c1c1e">
+      <div style="font-size:28px;font-weight:700">军理刷题</div>
+      <div style="font-size:14px;color:#6c6c70">正在加载题库…</div>
+    </div>
+  </div>
+  <script>
+    // 新版默认挂在根目录：注销根作用域的旧版 Service Worker；
+    // 仅在确实从旧版根作用域升级上来时清理一次旧缓存，旧版在 ./legacy/ 的缓存保持不动
+    (function () {
+      try {
+        if ('serviceWorker' in navigator) {
+          const rootScope = new URL('./', location.href).href;
+          navigator.serviceWorker.getRegistrations().then(list => {
+            const old = list.filter(reg => reg.scope === rootScope);
+            old.forEach(reg => reg.unregister());
+            if (old.length && 'caches' in window) {
+              caches.keys().then(keys => keys.forEach(k => { if (k.indexOf('junli-web') === 0) caches.delete(k); })).catch(() => {});
+            }
+          }).catch(() => {});
+        }
+      } catch (_) {}
+    })();
+    (function () {
+      // Wasm 画布挂载后淡出启动占位，再移除
+      const boot = document.getElementById('boot');
+      const host = document.getElementById('mochi');
+      if (!boot || !host) return;
+      let fading = false;
+      const obs = new MutationObserver(() => {
+        if (fading || !host.querySelector('canvas')) return;
+        fading = true;
+        obs.disconnect();
+        boot.style.transition = 'opacity 200ms ease';
+        boot.style.opacity = '0';
+        setTimeout(() => boot.remove(), 220);
+      });
+      obs.observe(host, { childList: true, subtree: true });
+    })();
+  </script>
+  <script>
+    (function () {
+      // 上游 MochiViewport.BrowserBackEffect 的 pushHistory()/popHistory() 会与 hash 路由互相打架，
+      // 这里屏蔽它，改由本页的返回守卫统一处理手机系统返回手势。
+      const rawPush = history.pushState.bind(history);
+      const rawBack = history.back.bind(history);
+      history.pushState = function (state, title, url) {
+        if (state === null && title === '') return;
+        return rawPush(state, title, url);
+      };
+      history.back = function () {};
+
+      // 启动占位：保证系统返回键首次落在当前文档内，可逐级返回而不直接退出网页。
+      // 基础记录和占位记录都打上 junli 标记：地址栏 / location.hash 新产生的记录 state 为 null，
+      // 可据此区分「真实 hash 跳转」和「返回手势」。
+      if (!history.state || history.state.junli !== 1) {
+        history.replaceState({ junli: 1 }, '', location.href);
+        rawPush({ junli: 1 }, '', location.href);
+      }
+
+      function parentOf(hash) {
+        const raw = (hash || '#/practice').replace(/^#\/?/, '');
+        const parts = raw.split('/').filter(Boolean);
+        const route = parts[0] || 'practice';
+        if (route === 'practice' || route === 'knowledge' || route === 'terms') return null;
+        const id = parts[1];
+        if (route === 'mode') return '#/practice';
+        let parent = '#/practice';
+        if (route === 'quiz' || route === 'result' || route === 'review') {
+          let mode = 'sequential';
+          try {
+            const saved = JSON.parse(localStorage.getItem('junli_web_v1') || '{}');
+            const hit = (saved.quizSaves || []).find(s => s.id === id);
+            if (hit && hit.mode) mode = String(hit.mode).toLowerCase();
+          } catch (_) {}
+          parent = route === 'review' ? '#/result/' + id : '#/mode/' + mode;
+        } else if (route === 'knowledgeRun') parent = '#/knowledge';
+        else if (route === 'termRun') parent = '#/terms';
+        return parent;
+      }
+
+      // 记住返回前的页面，系统返回时按层级退一级，与 Android BackHandler 一致
+      let currentHash = location.hash || '#/practice';
+      window.addEventListener('hashchange', () => { currentHash = location.hash || '#/practice'; });
+
+      window.addEventListener('popstate', () => {
+        // state 不是我们的占位标记：说明是 location.hash 赋值 / 地址栏修改 / 锚点产生的新记录，放行给 hash 路由
+        if (!(history.state && history.state.junli === 1)) {
+          const target = location.hash || '#/practice';
+          history.replaceState({ junli: 1 }, '', target);
+          rawPush({ junli: 1 }, '', location.href);
+          currentHash = target;
+          return;
+        }
+        const parent = parentOf(currentHash);
+        if (parent === null) return;
+        history.replaceState({ junli: 1 }, '', parent);
+        currentHash = parent;
+        // 补回同文档占位，让下一次系统返回仍能逐级退页；到主标签页时不再补，即可退出网页
+        rawPush({ junli: 1 }, '', location.href);
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+    })();
+  </script>
   <script src="app.js"></script>
 </body>
 </html>

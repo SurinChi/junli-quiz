@@ -1,31 +1,36 @@
 package com.dsh.junli.webexp
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.platform.Font
-import kotlin.js.ExperimentalWasmJsInterop
-import kotlin.js.JsString
 import kotlinx.browser.window
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.await
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import org.w3c.fetch.Response
-import ui.feice.mochi.basic.Text
+import ui.feice.mochi.basic.MochiTabBarDefaults
+import ui.feice.mochi.basic.MochiTabItem
 import ui.feice.mochi.icons.MochiLucide
 import ui.feice.mochi.ios.MochiIosTheme
-import ui.feice.mochi.list.MochiListRow
-import ui.feice.mochi.list.MochiListSection
-import ui.feice.mochi.navigation.MochiLargeTitleScaffold
+import ui.feice.mochi.navigation.MochiTabScaffold
+import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
 import ui.feice.mochi.platform.MochiViewport
 import ui.feice.mochi.platform.loadWebResource
 import ui.feice.mochi.platform.preloadWebResources
@@ -81,35 +86,18 @@ private fun appTextStyles(): MochiTextStyles {
     }
 }
 
-@Serializable
-private data class Question(
-    val id: Int,
-    val chapter: String,
-    val type: String,
-    val stem: String,
-    val options: List<String>,
-    val answers: List<Int>,
-)
-
-private val json = Json { ignoreUnknownKeys = true }
-
-@OptIn(ExperimentalWasmJsInterop::class)
-private suspend fun loadQuestions(): List<Question> {
-    val response = window.fetch("data/questions.json").await<Response>()
-    check(response.ok) { "题库加载失败: ${response.status}" }
-    val text = response.text().await<JsString>().toString()
-    return json.decodeFromString<List<Question>>(text)
-}
-
 fun main() {
     MainScope().launch {
         preloadWebResources(startupResources)
         MochiLucide.preload()
-        val questions = loadQuestions()
+        loadBank()
+        Store.state = loadAppState()
+        Store.route = parseRoute()
+        window.addEventListener("hashchange", { Store.route = parseRoute() })
         MochiViewport("mochi") {
             MochiIosTheme(pureBlackDark = false, textStyles = appTextStyles()) {
                 LoadCommonHanzi()
-                QuizPrototype(questions)
+                QuizApp()
             }
         }
     }
@@ -124,39 +112,112 @@ private fun LoadCommonHanzi() {
     }
 }
 
-@Composable
-private fun QuizPrototype(questions: List<Question>) {
-    var index by remember { mutableStateOf(0) }
-    var selected by remember { mutableStateOf<Int?>(null) }
-    val q = questions[index.coerceAtMost(questions.lastIndex)]
-    val answered = selected != null
+private fun detailDepth(route: Route?): Int = when (route?.name) {
+    null, "practice", "knowledge", "terms" -> 0
+    "mode" -> 1
+    "quiz", "result" -> 2
+    "review" -> 3
+    "knowledgeRun", "termRun" -> 1
+    "search", "licenses", "agreement", "settings", "feedback", "bankUpdate" -> 1
+    else -> 0
+}
 
-    MochiLargeTitleScaffold(title = "军理刷题 · Mochi 原型") {
-        MochiListSection {
-            MochiListRow(
-                title = q.stem,
-                subtitle = "${q.chapter} · 第 ${index + 1} / ${questions.size} 题",
-            )
-        }
-        MochiListSection {
-            q.options.forEachIndexed { i, text ->
-                val isCorrect = q.answers.contains(i)
-                MochiListRow(
-                    title = text,
-                    checked = selected == i,
-                    subtitle = if (answered && isCorrect) "正确答案" else null,
-                    onClick = { if (!answered) selected = i },
-                )
+@Composable
+private fun QuizApp() {
+    LaunchedEffect(Unit) {
+        while (true) { delay(200); Store.tick() }
+    }
+    LaunchedEffect(Store.route) {
+        Store.syncTiming()
+        // 与旧版 cleanupScreen 一致：换页时关闭抽屉 / 面板，并清掉名词解释的展开状态
+        Store.drawerOpen = false
+        Store.sheetVisible = false
+        if (Store.route.name != "termRun") Store.revealedTermId = null
+    }
+
+    if (!Store.state.onboarded) {
+        OnboardingScreen()
+        return
+    }
+
+    val r = Store.route
+    val rootTab = when (r.name) {
+        "practice" -> 0
+        "knowledge" -> 1
+        "terms" -> 2
+        else -> null
+    }
+    // 与 Android 端一致：停留在二级页面时记住上次的一级标签，返回时标签页不会先跳回「刷题」再切回来
+    var lastRootTab by remember { mutableStateOf(rootTab ?: 0) }
+    LaunchedEffect(rootTab) { if (rootTab != null) lastRootTab = rootTab }
+    val tabIndex = rootTab ?: lastRootTab
+    val tabs = remember {
+        persistentListOf(
+            MochiTabItem("刷题") { tint -> AppIcon("square-pen", tint = tint) },
+            MochiTabItem("速记") { tint -> AppIcon("star", tint = tint) },
+            MochiTabItem("名词") { tint -> AppIcon("list", tint = tint) },
+        )
+    }
+    val tabState = rememberMochiTabScaffoldState(initialIndex = tabIndex)
+    LaunchedEffect(tabIndex) { if (tabState.selectedIndex != tabIndex) tabState.select(tabIndex) }
+
+    // 对齐 Android 端 QuizApp：所有一级标签共用同一个 target（null），切换标签仍由 MochiTabScaffold 自带过渡；
+    // 进入没有底部导航栏的二级页面时，用 iOS 风格的横向侧推（更深层级 / 同级前进从右推入，返回反向）。
+    val secondaryTarget: Route? = if (rootTab != null) null else r
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = secondaryTarget,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                val enteringDetail = targetState != null &&
+                    (initialState == null || detailDepth(targetState) >= detailDepth(initialState))
+                if (enteringDetail) {
+                    (slideInHorizontally { fullWidth -> fullWidth } + fadeIn()) togetherWith
+                        (slideOutHorizontally { fullWidth -> -fullWidth / 3 } + fadeOut())
+                } else {
+                    (slideInHorizontally { fullWidth -> -fullWidth / 3 } + fadeIn()) togetherWith
+                        (slideOutHorizontally { fullWidth -> fullWidth } + fadeOut())
+                }
+            },
+            label = "screenPush",
+        ) { target ->
+            if (target == null) {
+                MochiTabScaffold(
+                    items = tabs,
+                    state = tabState,
+                    behavior = MochiTabBarDefaults.iconOnlyBehavior(selectedLabelOnly = true),
+                    collapseOnScroll = false,
+                    onSelect = { index ->
+                        navigate(when (index) { 1 -> "#/knowledge"; 2 -> "#/terms"; else -> "#/practice" })
+                    },
+                ) { index ->
+                    when (index) {
+                        1 -> KnowledgeListScreen()
+                        2 -> TermListScreen()
+                        else -> PracticeScreen()
+                    }
+                }
+            } else {
+                when (target.name) {
+                    "mode" -> ModeSavesScreen(target.params.firstOrNull() ?: Text.MODE_SEQUENTIAL)
+                    "quiz" -> QuizScreen(target.params.firstOrNull() ?: "")
+                    "result" -> ResultScreen(target.params.firstOrNull() ?: "")
+                    "review" -> ReviewScreen(target.params.firstOrNull() ?: "")
+                    "knowledgeRun" -> KnowledgeRunScreen(target.params.firstOrNull() ?: "")
+                    "termRun" -> TermRunScreen(target.params.firstOrNull() ?: "")
+                    "search" -> SearchScreen()
+                    "settings" -> SettingsScreen()
+                    "licenses" -> LicensesScreen()
+                    "agreement" -> AgreementScreen()
+                    "feedback" -> FeedbackScreen()
+                    "bankUpdate" -> BankUpdateScreen()
+                    else -> PracticeScreen()
+                }
             }
         }
-        MochiListSection {
-            MochiListRow(title = "上一题", onClick = {
-                if (index > 0) { index--; selected = null }
-            })
-            MochiListRow(title = "下一题", onClick = {
-                if (index < questions.lastIndex) { index++; selected = null }
-            })
-        }
-        Text("已加载 ${questions.size} 道真实题目 · Wasm + Mochi Compose")
+        MenuDrawer()
+        DialogHost()
+        ToastHost()
     }
 }
