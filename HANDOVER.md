@@ -1,5 +1,7 @@
 # 军理刷题 · 网页版应用交接文档
 
+> **2026-12-28 架构变更**：仓库根目录已切换为 Kotlin/Wasm + Compose Multiplatform + Mochi Compose 新版；本文描述的纯静态旧版源码现完整保留在 `legacy/`（入口、目录、缓存版本等按 `legacy/` 下实际文件为准）。新版结构、构建流程与交互见 [`experimental/mochi-wasm/README.md`](./experimental/mochi-wasm/README.md)。
+>
 > 交接日期：2026-12-28  
 > 当前网页版版本：`1.19`（`web/js/core.js` 中的 `APP_VERSION`）  
 > 在线地址：<https://surinchi.github.io/junli-quiz/>  
