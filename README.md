@@ -2,6 +2,8 @@
 
 普通 Web / PWA 版，纯静态 HTML + CSS + JavaScript，无构建步骤、无第三方 JavaScript 依赖，可直接部署到 GitHub Pages。
 
+> 维护/交接请阅读 [HANDOVER.md](./HANDOVER.md)（架构、数据格式、发布与排障清单）。
+
 - 在线地址：https://surinchi.github.io/junli-quiz/
 - 题库、知识点、名词数据来自 Android 版 `app/src/main/assets/` 下的三个 JSON。
 - 学习记录、存档、设置存在浏览器 `localStorage`（键 `junli_web_v1`），不会上传；换浏览器或清除站点数据后不同步。
