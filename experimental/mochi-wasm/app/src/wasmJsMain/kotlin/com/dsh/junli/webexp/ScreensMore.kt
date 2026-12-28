@@ -223,14 +223,28 @@ fun OnboardingScreen() {
     }
 }
 
+/** 搜索结果里的长文本摘要：超出长度时截断并加省略号。 */
+private fun searchSnippet(text: String, maxLength: Int = 42): String =
+    if (text.length <= maxLength) text else text.take(maxLength) + "…"
+
 @Composable
 fun SearchScreen() {
     var query by remember { mutableStateOf("") }
     // 与旧版一致：每次进入搜索页都回到「全部」分类
     LaunchedEffect(Unit) { Store.searchFilter = "all" }
     val trimmed = query.trim().lowercase()
+    // 题目：题干、选项（含正确答案选项文本）任意命中即列出
     val qMatches = if (trimmed.isEmpty()) emptyList() else Bank.questions.filter {
-        it.stem.contains(trimmed, ignoreCase = true) || it.options.any { o -> o.contains(trimmed, ignoreCase = true) }
+        it.stem.contains(trimmed, ignoreCase = true) ||
+            it.options.any { o -> o.contains(trimmed, ignoreCase = true) } ||
+            it.answers.any { a -> it.options.getOrNull(a)?.contains(trimmed, ignoreCase = true) == true }
+    }
+    // 知识点与名词解释：内容/术语/释义命中关键词也列出
+    val knowItemMatches = if (trimmed.isEmpty()) emptyList() else Bank.knowledge.filter {
+        it.content.contains(trimmed, ignoreCase = true) || it.chapter.contains(trimmed, ignoreCase = true)
+    }
+    val termItemMatches = if (trimmed.isEmpty()) emptyList() else Bank.terms.filter {
+        it.term.contains(trimmed, ignoreCase = true) || it.definition.contains(trimmed, ignoreCase = true)
     }
     val quizMatches = if (trimmed.isEmpty()) emptyList() else sortSaves(Store.state.quizSaves).filter {
         Text.displayName(it.name, it.createdAt).contains(trimmed, ignoreCase = true) || Text.modeTitle(it.mode).contains(trimmed, ignoreCase = true)
@@ -241,11 +255,12 @@ fun SearchScreen() {
     val termMatches = if (trimmed.isEmpty()) emptyList() else sortNamedSaves(Store.state.termSaves, { it.pinned }, { it.updatedAt }).filter {
         Text.displayName(it.name, it.createdAt).contains(trimmed, ignoreCase = true) || "名词解释 名词".contains(trimmed, ignoreCase = true)
     }
-    val total = qMatches.size + quizMatches.size + knowMatches.size + termMatches.size
+    val total = qMatches.size + quizMatches.size + knowItemMatches.size + knowMatches.size + termItemMatches.size + termMatches.size
     val filters = listOf("all", "questions", "quiz", "knowledge", "terms")
     val counts = mapOf(
         "all" to total, "questions" to qMatches.size, "quiz" to quizMatches.size,
-        "knowledge" to knowMatches.size, "terms" to termMatches.size,
+        "knowledge" to knowItemMatches.size + knowMatches.size,
+        "terms" to termItemMatches.size + termMatches.size,
     )
     val filterLabels = mapOf("all" to "全部", "questions" to "题目", "quiz" to "刷题", "knowledge" to "知识点", "terms" to "名词")
     // 结果可能很多（题库 1000+ 题）：改用懒加载骨架只创建屏幕附近的行，
@@ -258,7 +273,7 @@ fun SearchScreen() {
             MochiTextField(
                 value = query,
                 onValueChange = { query = it.take(40) },
-                placeholder = "搜索题目、存档、知识点、名词",
+                placeholder = "搜索题目、答案、存档、知识点、名词",
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 clearButton = true,
@@ -266,7 +281,7 @@ fun SearchScreen() {
         }
         if (trimmed.isEmpty()) {
             item(key = "search-empty") {
-                MochiEmptyState(title = "输入关键词搜索", message = "可以搜索题目、存档、知识点和名词。")
+                MochiEmptyState(title = "输入关键词搜索", message = "可以搜索题目、答案、存档、知识点和名词。")
             }
         } else if (total == 0) {
             item(key = "search-none") {
@@ -309,6 +324,20 @@ fun SearchScreen() {
                 }
             }
             if (Store.searchFilter == "all" || Store.searchFilter == "knowledge") {
+                if (knowItemMatches.isNotEmpty()) {
+                    mochiListSection("search-knowledge-items", header = "知识点 · ${knowItemMatches.size}") {
+                        rows(knowItemMatches, key = { "k${it.id}" }) { k ->
+                            MochiListRow(
+                                title = searchSnippet(k.content),
+                                subtitle = "${k.chapter} · 第 ${k.index} 条",
+                                chevron = true,
+                                onClick = {
+                                    Store.showInfo("知识点", "${k.chapter} · 第 ${k.index} 条\n\n${k.content}", "关闭")
+                                },
+                            )
+                        }
+                    }
+                }
                 if (knowMatches.isNotEmpty()) {
                     mochiListSection("search-knowledge", header = "知识点存档 · ${knowMatches.size}") {
                         rows(knowMatches, key = { it.id }) { s ->
@@ -318,6 +347,20 @@ fun SearchScreen() {
                 }
             }
             if (Store.searchFilter == "all" || Store.searchFilter == "terms") {
+                if (termItemMatches.isNotEmpty()) {
+                    mochiListSection("search-term-items", header = "名词解释 · ${termItemMatches.size}") {
+                        rows(termItemMatches, key = { "t${it.id}" }) { t ->
+                            MochiListRow(
+                                title = t.term,
+                                subtitle = searchSnippet(t.definition),
+                                chevron = true,
+                                onClick = {
+                                    Store.showInfo("名词", "${t.term}\n\n${t.definition}", "关闭")
+                                },
+                            )
+                        }
+                    }
+                }
                 if (termMatches.isNotEmpty()) {
                     mochiListSection("search-terms", header = "名词存档 · ${termMatches.size}") {
                         rows(termMatches, key = { it.id }) { s ->
@@ -329,8 +372,8 @@ fun SearchScreen() {
             val anyShown = when (Store.searchFilter) {
                 "questions" -> qMatches.isNotEmpty()
                 "quiz" -> quizMatches.isNotEmpty()
-                "knowledge" -> knowMatches.isNotEmpty()
-                "terms" -> termMatches.isNotEmpty()
+                "knowledge" -> knowItemMatches.isNotEmpty() || knowMatches.isNotEmpty()
+                "terms" -> termItemMatches.isNotEmpty() || termMatches.isNotEmpty()
                 else -> true
             }
             if (!anyShown) {

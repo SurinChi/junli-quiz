@@ -77,6 +77,7 @@ import ui.feice.mochi.basic.MochiContextMenu
 import ui.feice.mochi.basic.MochiDialog
 import ui.feice.mochi.basic.MochiDialogAction
 import ui.feice.mochi.basic.MochiDialogActionRole
+import ui.feice.mochi.basic.MochiDialogScrollContent
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.MochiItem
@@ -660,30 +661,50 @@ fun AnnouncementHost() {
         ),
         dismissOnOutsideTap = false,
     ) {
-        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("1. 取消二次确认", style = styles.titleMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
-                    MochiSwitch(checked = settings.instantSubmit, onCheckedChange = {
-                        settings.instantSubmit = it
-                        Store.commit()
-                    })
+        MochiDialogScrollContent {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("1. 取消二次确认", style = styles.titleMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
+                        MochiSwitch(checked = settings.instantSubmit, onCheckedChange = {
+                            settings.instantSubmit = it
+                            Store.commit()
+                        })
+                    }
+                    Text(
+                        "开启后答题不再展示“提交”，选中答案即提交。关闭此公告后，可以在设置中随时调整。",
+                        style = styles.footnote,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
-                Text(
-                    "开启后答题不再展示“提交”，选中答案即提交。关闭此公告后，可以在设置中随时调整。",
-                    style = styles.footnote,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text("2. 优化加载策略", style = styles.titleMedium, color = colors.onSurface)
-                Text(
-                    "让加载网页的速度得到火箭般的提升。",
-                    style = styles.footnote,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text("2. 优化加载策略", style = styles.titleMedium, color = colors.onSurface)
+                    Text(
+                        "让加载网页的速度得到火箭般的提升。",
+                        style = styles.footnote,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text("3. 支持切换旧版网站", style = styles.titleMedium, color = colors.onSurface)
+                    Text(
+                        "可通过右上角菜单按钮展开的菜单栏中“切回旧版”按钮切换旧版网站。",
+                        style = styles.footnote,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text("4. 优化查找策略", style = styles.titleMedium, color = colors.onSurface)
+                    Text(
+                        "搜索题目时也会匹配答案内容，并支持按关键词搜索知识点和名词解释。",
+                        style = styles.footnote,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             }
         }
     }

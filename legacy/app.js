@@ -1515,7 +1515,7 @@ function bindSettings() {
 function renderSearchScreen() {
   return screenWrap(`${topbarBack('搜索', returnHash || '#/practice')}
     <div class="content narrow">
-      <div class="card"><div class="form-pad"><input class="field search-input" id="search-input" type="search" placeholder="搜索题目、存档、知识点、名词" autocomplete="off" enterkeyhint="search"></div></div>
+      <div class="card"><div class="form-pad"><input class="field search-input" id="search-input" type="search" placeholder="搜索题目、答案、存档、知识点、名词" autocomplete="off" enterkeyhint="search"></div></div>
       <div id="search-results"></div>
     </div>`);
 }
@@ -1530,6 +1530,7 @@ function bindSearch() {
 }
 
 function searchMatch(text, q) { return String(text || '').toLowerCase().includes(q); }
+function searchSnippet(text, max = 42) { const s = String(text || ''); return s.length <= max ? s : `${s.slice(0, max)}…`; }
 function resultRowsHtml(rows) { return `<div class="card">${rows.join('')}</div>`; }
 
 function updateSearchResults() {
@@ -1538,19 +1539,23 @@ function updateSearchResults() {
   if (!input || !box) return;
   const q = input.value.trim().toLowerCase();
   if (!q) {
-    box.innerHTML = emptyState('输入关键词搜索', '可以搜索题目、存档、知识点和名词。');
+    box.innerHTML = emptyState('输入关键词搜索', '可以搜索题目、答案、存档、知识点和名词。');
     return;
   }
-  const qMatches = questions.filter(x => searchMatch(x.stem, q) || x.options.some(o => searchMatch(o, q)));
+  // 题目：题干、选项（含正确答案选项文本）任意命中即列出
+  const qMatches = questions.filter(x => searchMatch(x.stem, q) || x.options.some(o => searchMatch(o, q)) || x.answers.some(i => searchMatch(x.options[i], q)));
+  // 知识点与名词解释：内容/术语/释义命中关键词也列出
+  const knowItems = knowledge.filter(k => searchMatch(k.content, q) || searchMatch(k.chapter, q));
+  const termItems = terms.filter(t => searchMatch(t.term, q) || searchMatch(t.definition, q));
   const quizMatches = sortSaves(state.quizSaves).filter(s => searchMatch(displayName(s), q) || searchMatch(MODE_LABEL[s.mode], q));
   const knowMatches = sortSaves(state.knowledgeSaves).filter(s => searchMatch(displayName(s), q) || searchMatch('知识点速记 速记', q));
   const termMatches = sortSaves(state.termSaves).filter(s => searchMatch(displayName(s), q) || searchMatch('名词解释 名词', q));
   const counts = {
-    all: qMatches.length + quizMatches.length + knowMatches.length + termMatches.length,
+    all: qMatches.length + quizMatches.length + knowItems.length + knowMatches.length + termItems.length + termMatches.length,
     questions: qMatches.length,
     quiz: quizMatches.length,
-    knowledge: knowMatches.length,
-    terms: termMatches.length,
+    knowledge: knowItems.length + knowMatches.length,
+    terms: termItems.length + termMatches.length,
   };
   const filters = [['all', '全部'], ['questions', '题目'], ['quiz', '刷题'], ['knowledge', '知识点'], ['terms', '名词']];
   const chipHtml = `<div class="chip-row" role="tablist" aria-label="搜索结果分类">${filters.map(([key, label]) => `<button type="button" role="tab" aria-selected="${searchFilter === key}" class="chip ${searchFilter === key ? 'active' : ''}" data-search-filter="${key}">${label} ${counts[key]}</button>`).join('')}</div>`;
@@ -1568,9 +1573,17 @@ function updateSearchResults() {
     const rows = quizMatches.slice(0, 20).map(s => `<button class="row clickable" data-search-save="quiz:${esc(s.id)}" type="button"><span class="row-main"><span class="row-title">${esc(displayName(s))}</span></span><span class="row-value">${esc(MODE_LABEL[s.mode])}</span><span class="chevron">${ic('chevron')}</span></button>`);
     sections.push(`<div class="section-header">刷题存档 · ${quizMatches.length}</div>${resultRowsHtml(rows)}`);
   }
+  if ((searchFilter === 'all' || searchFilter === 'knowledge') && knowItems.length) {
+    const rows = knowItems.slice(0, 40).map(k => `<button class="row clickable" data-search-know="${k.id}" type="button"><span class="row-main"><span class="row-title">${esc(searchSnippet(k.content))}</span><span class="row-sub">${esc(k.chapter)} · 第 ${k.index} 条</span></span><span class="chevron">${ic('chevron')}</span></button>`);
+    sections.push(`<div class="section-header">知识点 · ${knowItems.length}${knowItems.length > 40 ? '（显示前 40 条）' : ''}</div>${resultRowsHtml(rows)}`);
+  }
   if ((searchFilter === 'all' || searchFilter === 'knowledge') && knowMatches.length) {
     const rows = knowMatches.slice(0, 20).map(s => `<button class="row clickable" data-search-save="knowledge:${esc(s.id)}" type="button"><span class="row-main"><span class="row-title">${esc(displayName(s))}</span></span><span class="row-value">${knowledgeMasteredCount(s)}/${knowledge.length}</span><span class="chevron">${ic('chevron')}</span></button>`);
     sections.push(`<div class="section-header">知识点存档 · ${knowMatches.length}</div>${resultRowsHtml(rows)}`);
+  }
+  if ((searchFilter === 'all' || searchFilter === 'terms') && termItems.length) {
+    const rows = termItems.slice(0, 40).map(t => `<button class="row clickable" data-search-term="${t.id}" type="button"><span class="row-main"><span class="row-title">${esc(t.term)}</span><span class="row-sub">${esc(searchSnippet(t.definition))}</span></span><span class="chevron">${ic('chevron')}</span></button>`);
+    sections.push(`<div class="section-header">名词解释 · ${termItems.length}${termItems.length > 40 ? '（显示前 40 条）' : ''}</div>${resultRowsHtml(rows)}`);
   }
   if ((searchFilter === 'all' || searchFilter === 'terms') && termMatches.length) {
     const rows = termMatches.slice(0, 20).map(s => `<button class="row clickable" data-search-save="term:${esc(s.id)}" type="button"><span class="row-main"><span class="row-title">${esc(displayName(s))}</span></span><span class="row-value">${termSeenCount(s)}/${terms.length}</span><span class="chevron">${ic('chevron')}</span></button>`);
@@ -1588,6 +1601,14 @@ function updateSearchResults() {
   $$('[data-search-save]', box).forEach(btn => btn.addEventListener('click', () => {
     const [kind, id] = btn.dataset.searchSave.split(':');
     openSave(kind, id);
+  }));
+  $$('[data-search-know]', box).forEach(btn => btn.addEventListener('click', () => {
+    const k = kById.get(Number(btn.dataset.searchKnow)); if (!k) return;
+    showDialog({ title: '知识点', message: `${k.chapter} · 第 ${k.index} 条\n\n${k.content}`, actions: [{ label: '关闭', value: 'ok', role: 'cancel' }] });
+  }));
+  $$('[data-search-term]', box).forEach(btn => btn.addEventListener('click', () => {
+    const t = tById.get(Number(btn.dataset.searchTerm)); if (!t) return;
+    showDialog({ title: '名词', message: `${t.term}\n\n${t.definition}`, actions: [{ label: '关闭', value: 'ok', role: 'cancel' }] });
   }));
 }
 
@@ -1871,6 +1892,14 @@ function maybeShowAnnouncement() {
     <div class="update-item">
       <div class="update-title">2. 优化加载策略</div>
       <div class="update-note">让加载网页的速度得到火箭般的提升。</div>
+    </div>
+    <div class="update-item">
+      <div class="update-title">3. 支持切换新版网站</div>
+      <div class="update-note">可通过右上角菜单按钮展开的菜单栏中“切换新版”按钮切换新版网站。</div>
+    </div>
+    <div class="update-item">
+      <div class="update-title">4. 优化查找策略</div>
+      <div class="update-note">搜索题目时也会匹配答案内容，并支持按关键词搜索知识点和名词解释。</div>
     </div>`;
   showDialog({
     title: '重要更新',

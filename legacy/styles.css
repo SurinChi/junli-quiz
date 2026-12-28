@@ -415,7 +415,7 @@ textarea.field { resize: none; min-height: 128px; display: block; }
 .dialog { width: min(100%, 340px); background: var(--surface); border-radius: 24px; padding: 22px 20px 16px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28); animation: dialog-in 0.18s ease; }
 .dialog h2 { margin: 0 0 8px; font-size: 19px; font-weight: 700; text-align: center; }
 .dialog p { margin: 0 0 14px; font-size: 15px; line-height: 1.5; color: var(--secondary); text-align: center; white-space: pre-line; word-break: break-word; max-height: 50dvh; overflow-y: auto; }
-.dialog .dialog-body { margin-bottom: 12px; }
+.dialog .dialog-body { margin-bottom: 12px; max-height: 60dvh; overflow-y: auto; }
 .update-item + .update-item { margin-top: 14px; }
 .update-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .update-title { display: block; font-size: 16px; font-weight: 600; color: var(--text); line-height: 1.35; }

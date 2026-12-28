@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.20';
+export const APP_VERSION = '1.21';
 export const BANK_VERSION = '1.6';
 export const STORAGE_KEY = 'junli_web_v1';
 export const DEFAULT_VERSION_KEY = 'junli_default_version';

@@ -7,12 +7,12 @@
 //   - 题库 JSON：stale-while-revalidate（先用缓存立即响应，后台拉新写回，题库更新下次打开生效）
 //   - 其它同源静态资源：缓存优先，未命中再走网络并回填
 //   - /legacy/ 路径完全不拦截，交给旧版自己的 SW；?nosw 调试页面直接走网络
-const CACHE = 'junli-wasm-2d52e26a33';
+const CACHE = 'junli-wasm-e985f36a0c';
 const PRECACHE = [
   "index.html",
   "app.js",
   "658820f72b4617efb380.wasm",
-  "de0887ddee37189a99b8.wasm",
+  "8bffe053a653aa5bd245.wasm",
   "mochi-resources/files/avatars/avatar.png",
   "mochi-resources/files/avatars/chunli.jpg",
   "mochi-resources/files/font/noto_sans.ttf",

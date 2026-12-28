@@ -3,7 +3,7 @@
 > **2026-12-28 架构变更**：仓库根目录已切换为 Kotlin/Wasm + Compose Multiplatform + Mochi Compose 新版；本文描述的纯静态旧版源码现完整保留在 `legacy/`（入口、目录、缓存版本等按 `legacy/` 下实际文件为准）。新版结构、构建流程与交互见 [`experimental/mochi-wasm/README.md`](./experimental/mochi-wasm/README.md)。
 >
 > 交接日期：2026-12-28  
-> 当前网页版版本：`1.20`（旧版见 `legacy/js/core.js` 的 `APP_VERSION`，新版见 `experimental/mochi-wasm/app/.../Models.kt` 的 `APP_VERSION`）  
+> 当前网页版版本：`1.21`（旧版见 `legacy/js/core.js` 的 `APP_VERSION`，新版见 `experimental/mochi-wasm/app/.../Models.kt` 的 `APP_VERSION`）  
 > 在线地址：<https://surinchi.github.io/junli-quiz/>  
 > 源码仓库：<https://github.com/SurinChi/junli-quiz>（分支 `main`，GitHub Pages 从仓库根目录直接发布）  
 > 交接时功能代码提交：`48ae9b2`（文档更新可能在其后单独提交）
@@ -231,17 +231,20 @@ http://127.0.0.1:8765/?nosw#/practice
 - 名词：`startNewTermSave()` 随机选一条作为 `seenIds=[picked]`；`显示解释` 由模块变量 `revealedTermId` 控制（同一轮切换题会重置）；`下一个` 从未见集合随机取；全部看完后显示「开始新一轮」，`rounds+1`、重置 `seenIds` 为新的随机一条。
 - 两个页面都通过 `startTiming(kind, save)` 每秒累计 `timeSpentMs`（与刷题共用计时器）。
 
-### 6.6 搜索（v1.19 分类 chips）
+### 6.6 搜索（v1.21 分类 chips）
 
 - 入口：一级页顶栏左上 `[data-open="search"]` → `#/search`。
 - `renderSearchScreen()` 只搭建输入框和 `#search-results` 容器；`bindSearch()` 重置 `searchFilter='all'`、监听 input、调用 `updateSearchResults()`。
 - 匹配：
-  - 题目：`stem` 或任一 `options` 包含关键词（忽略大小写；`take` 前 40 条，最多显示 40）；
+  - 题目：`stem`、任一 `options` 或 `answers` 对应选项文本包含关键词（忽略大小写；旧版 `take` 前 40 条，最多显示 40）；
+  - 知识点：`knowledge` 条目的 `content` 或 `chapter` 包含关键词，列出匹配条目（旧版前 40 条），点击弹窗显示「章节 · 第 N 条」与完整内容；
+  - 名词解释：`terms` 条目的 `term` 或 `definition` 包含关键词，列出匹配条目（旧版前 40 条），点击弹窗显示术语与完整释义；
   - 刷题存档：自定义名称或模式标题；
   - 知识点/名词存档：名称，或固定词“知识点速记/速记”“名词解释/名词”。
-- 分类：`all`（全部）、`questions`（题目）、`quiz`（刷题）、`knowledge`（知识点）、`terms`（名词）。`counts` 始终按完整结果集计算；`.chip-row` 横向滚动；选中样式 `.chip.active`。
+- 分类：`all`（全部）、`questions`（题目）、`quiz`（刷题）、`knowledge`（知识点，含知识点条目 + 存档）、`terms`（名词，含名词解释条目 + 存档）。`counts` 始终按完整结果集计算；`.chip-row` 横向滚动；选中样式 `.chip.active`。
 - 单分类无结果时仍保留 chips，并显示「这个分类下没有结果」；全量无结果显示「没有找到相关内容」。
-- 点击题目行弹 `showDialog` 显示题干、选项、正确答案；点击存档行调用 `openSave(kind, id)`。
+- 点击题目行弹 `showDialog` 显示题干、选项、正确答案；点击知识点/名词条目弹窗显示完整内容；点击存档行调用 `openSave(kind, id)`。
+- 重要更新公告（v1.21）：`APP_VERSION` 与 `localStorage['junli_announcement_seen']` 不同时弹窗，含 4 项：取消二次确认（内联开关）、优化加载策略、支持切换版本网站、优化查找策略。
 
 ### 6.7 设置
 
