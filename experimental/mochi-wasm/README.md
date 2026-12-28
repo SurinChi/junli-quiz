@@ -8,7 +8,7 @@
 **全量功能与布局可跑通；新版已切换至仓库根目录全站，旧版完整保留在 `legacy/`。**
 
 - 已按 Android 端 `ui/` 布局重写全部 **15 个路由**：`practice`、`mode`、`quiz`、`result`、`review`、`knowledge`、`knowledgeRun`、`terms`、`termRun`、`search`、`settings`、`licenses`、`agreement`、`feedback`、`bankUpdate`，加上首次启动的两步引导页、右侧抽屉、题目面板 Sheet、重命名/确认/导入对话框与 Toast。
-- 业务逻辑与数据契约沿用网页版：`localStorage['junli_web_v1']`、`formatVersion=1` 备份互通、hash 路由、四种练习模式、考试 100 题 / 30 分钟、错题本、自动翻页、存档卡片可配字段、覆盖/融合导入导出、FormSubmit 反馈与题库更新。
+- 业务逻辑与数据契约沿用网页版：`localStorage['junli_web_v1']`、`formatVersion=1` 备份互通、hash 路由、四种练习模式、考试 100 题 / 30 分钟、错题本、自动翻页、存档卡片可配字段、覆盖/融合导入导出、FormSubmit 反馈与题库勘误/新增。
 - 交互已按 Android 端手势对齐并通过真实点击/拖拽/长按与系统返回验证：选项、Switch、滑块、存档卡片左滑与长按菜单、逐级返回手势均正常（详见「交互修复与移动端手势」）。
 - 代价：构建链路从「零构建静态站点」变成 Gradle + Kotlin/Wasm + 上游源码镜像；未裁剪产物 **23.9 MB**（核心加载约 18.6 MB），生产版约 **1.3 MB**（约 14 倍）。上游 Web/Wasm 目标仍为 Alpha，API 与构建稳定性无承诺。
 
@@ -29,8 +29,11 @@ git clone --depth 1 https://github.com/feice11/mochi-compose.git upstream
 # 2. 使用 JDK 21+ 编译
 JAVA_HOME="/c/Program Files/Android/Android Studio/jbr" ./gradlew :app:wasmJsBrowserDistribution
 
-# 3. 本地预览（不可 file:// 打开）
-python -m http.server 8766 --directory app/build/dist/wasmJs/productionExecutable
+# 3. 部署到仓库根目录并生成 sw.js（清理旧 wasm / 旧资源，自动计算缓存版本）
+node deploy.mjs
+
+# 4. 本地预览（不可 file:// 打开）
+python -m http.server 8766 --directory ../..
 # 打开 http://127.0.0.1:8766/#/practice
 ```
 
@@ -100,14 +103,14 @@ python -m http.server 8766 --directory app/build/dist/wasmJs/productionExecutabl
 - **双向切换**：新版抽屉菜单「切回旧版」跳 `./legacy/` + 当前 hash；旧版抽屉「切换新版」跳 `../` + 当前 hash；两版共用同源 `localStorage['junli_web_v1']`，数据无缝。
 - **根作用域旧缓存清理**：新版入口仅在检测到根作用域仍有旧版 Service Worker 注册时注销它并清一次 `junli-web*` 缓存；旧版在 `./legacy/` 的缓存不会被误删。
 - **Android 端下载入口**：新版抽屉在 `navigator.userAgent` 含 `Android` 时显示「下载Android端」，否则不显示。逻辑照搬 Android `UpdateChecker.kt`：请求 Gitee `surinchi/junli-quiz-releases` 发行版列表，跳过 `prerelease`，取版本号最大的 `.apk` 附件并跳转下载；失败则打开 Gitee 发布页并提示。已实测拿到 `v1.20` / `军理刷题-1.20.apk` 并触发浏览器下载（Chrome DevTools Protocol 捕获 `Page.downloadWillBegin`，建议文件名一致；直链 302 后 200，`Content-Length` 10.8MB）。
-- **全站文案对齐旧版**：菜单项、页面标题（刷题/速记/名词/设置/题库更新/反馈/开源软件许可/用户协议/搜索）、按钮（新练习/新考试/新速记/新名词/查看题目与答案/再来一次/返回存档/已记住/显示解释/下一个/返回列表/添加附件/发送…）、空态、结果页评语与统计行、交卷确认、导入说明、引导页与协议正文均按 `legacy/app.js` 对齐；`MochiTextField` 不再传 `maxLength`（其内置字数条在旧版不存在），搜索 / 反馈 / 题库更新的字数提示改为旧版样式的单独一行，仅在旧版有的位置显示。
+- **全站文案对齐旧版**：菜单项、页面标题（刷题/速记/名词/设置/题库勘误/新增/反馈/开源软件许可/用户协议/搜索）、按钮（新练习/新考试/新速记/新名词/查看题目与答案/再来一次/返回存档/已记住/显示解释/下一个/返回列表/添加附件/发送…）、空态、结果页评语与统计行、交卷确认、导入说明、引导页与协议正文均按 `legacy/app.js` 对齐；`MochiTextField` 不再传 `maxLength`（其内置字数条在旧版不存在），搜索 / 反馈 / 题库勘误/新增的字数提示改为旧版样式的单独一行，仅在旧版有的位置显示。
 - **语言标签兜底**：少数浏览器 / WebView 的 `navigator.languages` 可能含非法标签（如 `zh;q=0.9`），Compose 用 `new Intl.Locale(tag)` 解析会抛 `RangeError` 白屏；`index.html` 在启动前过滤非法标签并兜底 `zh-CN`。
 - **复查修正（对照旧版逐项核对）**：
   - 无效/已删除存档路由：`quiz`/`result`/`review`/`knowledgeRun`/`termRun` 缺失存档时按旧版跳回上级或主页面，不再白屏；已完成的刷题存档在 `quiz` 路由自动跳结果页，过期考试自动交卷。
   - 题目回顾进入时定位到作答页最后停留的题号（`save.index`），与旧版一致。
   - 知识点「跳过」在无下一条时不再把 `currentId` 置空导致误判「全部记住了」。
   - 搜索页每次进入重置分类为「全部」；名词解释退出再进入会重新收起解释。
-  - 题库更新页每次进入清空上次附件；附件按旧版规则去重、超额提示「最多添加 5 个附件」，提交时按当前列表上传（移除的附件不会再被带上），仅在有附件时提交「附件数量」。
+  - 题库勘误/新增页每次进入清空上次附件；附件按旧版规则去重、超额提示「最多添加 5 个附件」，提交时按当前列表上传（移除的附件不会再被带上），仅在有附件时提交「附件数量」。
   - 设置页存档分组说明文案改为旧版「删除后无法恢复。」。
   - 输入弹窗（重命名 / 精确输入）自动聚焦并全选，说明文案只显示一次；小数统一用 JS `toFixed(1)` / `Math.round(x*10)/10`，与旧版数值显示一致。
   - 备份解析补全与旧版一致的中文校验错误提示（非法 JSON、非对象、版本、字段类型、缺失 ID/时间等）。
@@ -141,6 +144,43 @@ python -m http.server 8766 --directory app/build/dist/wasmJs/productionExecutabl
 - **跨断点缩放修复**：底部题目 Sheet 始终保留在组合中（宽屏时仅隐藏），`LaunchedEffect(wide)` 负责收起；避免窗口从窄屏拉到宽屏时直接卸载正在动画的 `MochiSheet` 触发 `IllegalArgumentException: RootNodeOwner is already disposed`。
 - **开源许可页更新**：按新版实际使用的组件重写 `LicensesScreen`：Mochi Compose、Compose Multiplatform、Kotlin / kotlinx 基础库、Kyant Backdrop / Capsule、Skiko、Skia（BSD-3-Clause）、Lucide Icons（ISC）、Noto Sans（SIL OFL 1.1），另列「题库与内容」来源与 Apache License 2.0 链接；移除「纯静态 HTML / CSS / JavaScript，不使用第三方 JavaScript 库」的旧描述；许可名称放在副标题，避免手机上标题被行尾文字挤到截断。
 - **验证**：无头 Chrome 在 430×900 手机视口、768×1024 平板、1280×800 桌面视口用 CDP 实测：手机 Sheet 触摸上滑可从第 1 题滚到第 120 题、点第 120 题跳转且重开面板定位到当前题；窄屏 Sheet 打开时直接拉宽到 1280 无异常并切换到停靠面板；桌面面板鼠标滚轮可滚动、关闭/重开正常、刷新后保持关闭偏好、面板点题保持打开、连点 25 次下一题时面板自动跟随到第 114 题并高亮；768dp 停靠、767dp 回到底部 Sheet；回顾页宽屏同样停靠并可滚动；开源许可页桌面 / 390×844 手机均无截断；全程 0 控制台异常。产物更新为 `93d8632bdd7004111304.wasm`（6.56 MiB）+ `658820f72b4617efb380.wasm`。
+
+## 加载性能优化与 Service Worker（2026-12-28 补充）
+
+问题：新版首屏需下载约 18 MiB（gzip 后约 7.1 MiB），且 wasm 下载完成前不会开始拉字体/题库；根目录新版又注销了 Service Worker，每次打开都要重新走网络。实测 4G（10 Mbps / 60 ms RTT）下首次可交互约 7.3 秒。
+
+- **资源裁剪**：`app/build.gradle.kts` 只打包运行时真正用到的文件——两款字体子集、`lucide.txt` + `lucide-aliases.txt`、题库 JSON 与两份许可文本；上游示例里的 serif/mono/doto 字体、示例照片、头像、图标搜索目录不再进入产物（部署产物 23.5 MB → 19.2 MB；`mochi-resources/` 5.0 MB → 1.9 MB）。
+- **字体子集化**：新增 `tools/subset_fonts.py`（需 `pip install fonttools`），按「题库/知识点/名词 + Kotlin 界面文案 + ASCII/常用标点 + GB2312 一级汉字」生成两款 Noto Sans 子集并提交到 `fonts/`：`noto_sans_common.ttf` 1.66 MB → 667 KB、`noto_sans.ttf` 887 KB → 799 KB；gzip 后字体合计 1.64 MB → 0.97 MB，保留全部 GB2312 常用字覆盖（搜索、重命名、反馈输入不缺字）。改题库或界面文案后重跑脚本即可；两款原始字体都缺的字符仍为 `Ⅱ ① ② ③ ④ 䜣`（脚本会打印缺字清单）。
+- **去掉 `MochiLucide.preload()`**：应用不使用图标目录搜索，不再预加载 `lucide-index.txt` / `lucide-zh.txt`（省 108 KB gzip）；图标在首次绘制时由 `lucide.txt` 懒解析，显示效果不变。
+- **首屏并行下载**：`index.html` 解析时即发起字体、图标与三份题库 JSON 的 `fetch`，并临时包装 `window.fetch`，Kotlin 侧（`preloadWebResources` / `loadBank`）再次请求同一 URL 时直接复用这些 Promise，不会重复下载；`loadBank()` 改为三个 JSON 并发拉取。资源请求不再等 wasm 下载完才开始。
+- **Service Worker（恢复离线 / PWA）**：`sw.template.js` + `deploy.mjs` 生成根目录 `sw.js`，缓存名带预缓存文件内容哈希（`junli-wasm-<hash>`）：
+  - 安装：预缓存构建产物、字体、图标、题库、manifest 与图标；用默认缓存模式，首次访问刚下载过的文件直接命中 HTTP 缓存，不重复下载（本地请求日志确认 SW 安装只补拉了页面未请求的 4 个文件）。
+  - 导航请求：缓存优先（离线可用）；缓存被外部清理时回源并补回入口页。
+  - 题库 JSON：stale-while-revalidate，先用缓存立即响应，后台拉新写回，题库更新后下次打开生效。
+  - 其它同源静态资源：缓存优先，未命中回源并回填；`/legacy/` 完全不拦截（旧版 SW 仍独立工作）；带 `?nosw` 的页面绕过 SW，便于调试。
+  - 注册时机：启动占位淡出后 1.5 秒（不抢首屏带宽）。`index.html` 的启动占位改为 `#mochi` 的兄弟节点，并用穿透 Shadow DOM 的轮询检测画布挂载（画布在 Mochi 容器的 Shadow DOM 内，原来的 `MutationObserver + querySelector('canvas')` 实际从未命中，占位是被 Skiko 清空容器时直接移除的）。
+  - 更新：`deploy.mjs` 每次部署按预缓存内容重算哈希并重写 `sw.js`；浏览器检测到 `sw.js` 变化后后台安装新缓存并清理旧的 `junli-wasm-*` 缓存（不动旧版 `junli-web-*`），下次打开即新版本。已实测「旧 SW 缓存旧入口 → 后台装新 SW → 再刷新拿到新入口」。
+  - 已知限制：访问旧版 `/legacy/` 时，旧版 SW 激活会按旧逻辑清空所有其它缓存；回到新版后首次打开会走网络并自动回填缓存（实测回填 13 项，再刷新恢复秒开）。1.20 起已把 `legacy/sw.js` 的清理范围限制为 `junli-web-*`（缓存版本升至 `junli-web-v7`），两版缓存不再互删（实测同时保留 `junli-wasm-*` 与 `junli-web-v7`）。
+- **部署脚本**：`deploy.mjs` 把 `app/build/dist/wasmJs/productionExecutable` 的 `index.html`、`app.js`、`app.js.LICENSE.txt`、`*.wasm`、`mochi-resources/` 同步到仓库根目录（清理旧 wasm 与不再存在的资源文件），并生成 `sw.js`；不触碰 `data/`、`assets/`、`legacy/`、`manifest.webmanifest`。`app.js.map` 不会部署。
+- **实测（无头 Chrome，430×900，本地服务器模拟 GitHub Pages 的 gzip + max-age=600 + ETag，新旧版本交替各测两次）**：
+  - 4G（10 Mbps / 60 ms RTT）：首屏可交互 7.1–7.3 s → 6.1–6.5 s（传输 7.13 MiB → 6.18 MiB gzip）；同一浏览器二次打开 0.24–0.58 s；离线刷新 0.16–0.54 s。
+  - Wi-Fi（40 Mbps / 40 ms RTT）：2.78–2.82 s → 2.39–2.49 s。
+  - 3G（1.6 Mbps / 150 ms RTT）：首次约 34 s（主要受 5.4 MiB wasm 传输限制），二次打开约 0.46 s。
+  - 所有路由（practice / mode / quiz / result / review / knowledge / terms / search / settings / licenses / agreement / feedback / bankUpdate）截图与中文字体、图标渲染正常、无控制台报错；错题本 → 新练习 → 答题页点击流程正常；`legacy/` 页面与旧版 SW 正常。
+
+## 1.20 功能更新（2026-12-28 补充）
+
+新版与旧版 `legacy/` 同步实现以下 6 项改动（共用 `localStorage['junli_web_v1']`，两版行为一致）：
+
+- **取消二次确认**：`Settings.instantSubmit`（默认 `false`，进入备份 JSON）。开启后非考试模式答题页不再渲染「提交」按钮，选中选项即提交并立即显示对错反馈；答对时仍按「答对后自动下一题」设置自动跳题。新版 `Store.selectOption()` / 旧版 `chooseOption()` 在保存答案后若 `instantSubmit` 直接走 `submitCurrentAnswer()`；答题页显示提示「已开启「取消二次确认」，选中答案即提交。」。设置页「答题设置」末尾新增开关行（副标题「开启后选中答案即提交」）。
+- **默认进入旧版**：设置页新增「启动」分组 →「默认进入旧版」开关（两版都有），读写 `localStorage['junli_default_version']`（`"legacy"` / `"new"`，不进备份），切换时 toast 提示。开启后从根地址访问会直接跳 `./legacy/` 并保留当前 hash。
+- **入站检测**：`index.html` `<head>` 最前部内联脚本：① 若 `junli_default_version === 'legacy'` 且无 `?force=new` / `?nosw` → `location.replace('./legacy/' + hash)`；② 否则用 `WebAssembly.validate()` 校验一段最小的 Wasm GC 模块（struct + 返回 `(ref null any)`），不支持则跳 `./legacy/?fallback=1` + hash，旧版 `init()` 检测到 `fallback=1` 后 toast「当前浏览器不支持新版，已自动切换到旧版」。跳转时设置 `window.__junliRedirecting` 并隐藏页面，后续 early-fetch、SW 注册、返回守卫与 `app.js` 动态加载脚本都会直接 return，不会白白下载 wasm；旧版抽屉「切换新版」跳 `../?force=new` + hash 强制进入新版。
+- **题库更新 → 题库勘误/新增**：两版抽屉菜单项、页面标题、字段标签「勘误/新增说明」、按钮「发送勘误/新增」、成功文案「已发送，谢谢你的勘误/新增。」、FormSubmit `_subject` /「类型」字段（网页题库勘误/新增）、用户协议第四条同步改名。
+- **抽屉底部作者/贡献者展示框**：新版 `AuthorsBox` / 旧版 `.authors-box` 固定在抽屉底部（菜单区独立滚动）。左「作者」+ SurinChi 圆形头像（`avatar.png`），点击新标签打开 `https://surinchi.github.io`；右「贡献者」+ 春离安然～ 圆形头像（`chunli.jpg`），点击无动作。新版头像在抽屉首次打开时用 `LaunchedEffect(Store.drawerOpen)` 解码加载，不占首屏；构建时由 `wasmJsProcessResources` 把 `assets/avatar.png`、`assets/chunli.jpg` 复制到 `mochi-resources/files/avatars/`（同时进入 SW 预缓存），旧版直接用 `legacy/assets/` 下的同名文件。
+- **重要更新公告**：`APP_VERSION` 升至 `1.20`，`localStorage['junli_announcement_seen']` 记录已读版本。已完成引导且未看过当前版本时，进入即弹「重要更新」对话框：第 1 项「取消二次确认」右侧内联 `MochiSwitch` / 复选框开关，可直接打开并立即持久化，下方小字「开启后答题不再展示“提交”，选中答案即提交。关闭此公告后，可以在设置中随时调整。」；第 2 项「优化加载策略」+「让加载网页的速度得到火箭般的提升。」；点「知道了」写入已读版本并关闭，引导页完成时也会写入当前版本（新用户不会一进来就被公告打扰）。
+- **旧版 SW 清理范围**：`legacy/sw.js` 缓存名 `junli-web-v7`，`activate` 只清理 `junli-web-*` 旧缓存，不再误删新版 `junli-wasm-*` 缓存。
+
+验证（无头 Chrome 430×900 手机视口 + CDP）：新版公告弹窗显示 / 内联开关写盘 / 知道了后不再弹；设置页两个新开关；即时提交无「提交」按钮、点错立即判错、点对 0.7s 自动跳题；抽屉展示框头像加载、点作者打开 `https://surinchi.github.io`、点贡献者无动作；`junli_default_version=legacy` 跳 `./legacy/#/knowledge` 且不请求根 `app.js` / wasm；`WebAssembly.validate` 置 false 跳 `./legacy/?fallback=1#/terms` 并显示提示 toast；`?force=new` 与 `?nosw` 正常进入新版；旧版公告、抽屉、切换新版跳 `../?force=new`、设置开关、即时提交、勘误/新增文案全部通过；新版 SW 20 项预缓存与旧版 `junli-web-v7` 14 项预缓存共存、离线刷新可启动、无控制台异常。字体子集重跑后无新增缺字（仍为 `Ⅱ ① ② ③ ④ 䜣 ￥`），产物哈希未变（`de0887ddee37189a99b8.wasm` + `658820f72b4617efb380.wasm`，缓存名 `junli-wasm-2d52e26a33`）。
 
 ## 与生产版的关系
 

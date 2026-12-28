@@ -3,7 +3,7 @@
 > **2026-12-28 架构变更**：仓库根目录已切换为 Kotlin/Wasm + Compose Multiplatform + Mochi Compose 新版；本文描述的纯静态旧版源码现完整保留在 `legacy/`（入口、目录、缓存版本等按 `legacy/` 下实际文件为准）。新版结构、构建流程与交互见 [`experimental/mochi-wasm/README.md`](./experimental/mochi-wasm/README.md)。
 >
 > 交接日期：2026-12-28  
-> 当前网页版版本：`1.19`（`web/js/core.js` 中的 `APP_VERSION`）  
+> 当前网页版版本：`1.20`（旧版见 `legacy/js/core.js` 的 `APP_VERSION`，新版见 `experimental/mochi-wasm/app/.../Models.kt` 的 `APP_VERSION`）  
 > 在线地址：<https://surinchi.github.io/junli-quiz/>  
 > 源码仓库：<https://github.com/SurinChi/junli-quiz>（分支 `main`，GitHub Pages 从仓库根目录直接发布）  
 > 交接时功能代码提交：`48ae9b2`（文档更新可能在其后单独提交）
@@ -139,7 +139,7 @@ http://127.0.0.1:8765/?nosw#/practice
 | `#/search` | 搜索（带分类 chips） |
 | `#/settings` | 设置（答题设置、存档卡片、答题记录、存档、数据迁移、题库） |
 | `#/licenses` / `#/agreement` | 开源许可 / 用户协议 |
-| `#/feedback` / `#/bankUpdate` | 反馈 / 题库更新（FormSubmit） |
+| `#/feedback` / `#/bankUpdate` | 反馈 / 题库勘误/新增（FormSubmit） |
 
 ### 6.2 核心状态（localStorage）
 
@@ -148,6 +148,7 @@ http://127.0.0.1:8765/?nosw#/practice
 - `STORAGE_KEY = 'junli_web_v1'`；`state = loadState()`，`saveState()` / `saveStateSoon()`。
 - 所有写入都是整个对象 `localStorage.setItem(STORAGE_KEY, JSON.stringify(state))`；`saveStateSoon()` 有 300ms 防抖（用于滑杆拖动）。
 - `saveState()` 捕获异常后静默忽略（配额满或隐私模式会丢失持久化），排查用户“设置没保存”时先检查这里和站点存储。
+- 其它独立 localStorage 键：`junli_default_version`（`"legacy"` / `"new"`，根地址默认进入哪一版，两版设置页均可切换）、`junli_announcement_seen`（已看过的 `APP_VERSION`，用于重要更新公告）、`junli_web_dock_panel`（新版宽屏题目面板停靠偏好）。这些键不进备份。
 
 `state` 结构：
 
@@ -161,7 +162,8 @@ http://127.0.0.1:8765/?nosw#/practice
     "saveCardShowTime": false,
     "saveCardShowStatus": false,
     "saveCardShowProgress": true,
-    "autoAdvanceDefaultMigrated": true   // loadState 内部标记；旧默认 3.0 会一次性迁移到 0.7
+    "autoAdvanceDefaultMigrated": true,  // loadState 内部标记；旧默认 3.0 会一次性迁移到 0.7
+    "instantSubmit": false              // 取消二次确认：开启后选中答案即提交（非考试模式）
   },
   "questionRecords": {
     "97": { "attempts": 1, "wrongs": 1, "lastCorrect": false }
@@ -255,10 +257,9 @@ http://127.0.0.1:8765/?nosw#/practice
 
 ### 6.8 抽屉 / 弹窗 / 底部面板
 
-- 抽屉 `openDrawer()`：追加 `#drawer-layer`，行顺序固定为：
-  1. SurinChi（头像，点击新标签打开 `https://surinchi.github.io`）
-  2. **春离安然～**（头像 `assets/chunli.jpg`，`data-drawer="ack"`，点击处理器直接 `return`：只有按压态，不跳转、不关闭抽屉、不带 chevron）
-  3. 设置、题库更新、反馈、开源软件许可、用户协议
+- 抽屉 `openDrawer()`：追加 `#drawer-layer`，上半为可滚动菜单 `.drawer-body`，行顺序固定为：
+  1. 设置、题库勘误/新增、反馈、开源软件许可、用户协议、切换新版（`data-drawer="new"`，跳 `../?force=new` + 当前 hash）
+  2. 底部作者/贡献者展示框 `.authors-box`（固定在抽屉底部，不随菜单滚动）：左「作者 SurinChi」头像 `assets/avatar.png`，点击新标签打开 `https://surinchi.github.io`；右「贡献者 春离安然～」头像 `assets/chunli.jpg`，`data-drawer="ack"`，点击处理器直接 `return`（只有按压态，不跳转、不关闭抽屉）
 - 行图标用 `ic()`（`core.js` 中内联 SVG path，不依赖图标字体）。
 - `showDialog()`：基于 Promise 的确认/消息框；`actions.length > 2` 时纵向排列；按钮 `onClick` 返回 `false` 可阻止关闭。
 - `inputDialog()`：重命名（最多 24 字）、精确停留时间校验。
@@ -390,7 +391,7 @@ http://127.0.0.1:8765/?nosw#/practice
 - 入口：`ui/screens/SettingsScreen.kt` 的「数据迁移」；导出用 `ActivityResultContracts.CreateDocument("application/json")`，导入用 `OpenDocument()`；选择文件解析成功后**弹窗**显示备份概要并提供「覆盖导入 / 融合导入 / 取消」。这是 Android 1.20 的交互。
 - 文件选择器能读 `.json` 文本即可；Android 不需要存储权限（SAF）。
 
-## 9. 反馈 / 题库更新（FormSubmit）
+## 9. 反馈 / 题库勘误/新增（FormSubmit）
 
 - 端点：`FORM_ENDPOINT = https://formsubmit.co/ajax/fefd9a52529fdb8abd5a26d33ed06ed4`（`web/js/core.js`）。它是 FormSubmit 的随机别名，不包含明文邮箱；**不要换回明文邮箱**。
 - 页面：`renderFeedbackScreen()`（单 textarea 反馈内容 + 可选联系方式）；`renderBankUpdateScreen()`（更新说明 + 可选联系方式 + 附件最多 5 个/合计 ≤10MB，客户端选文件时检查）。

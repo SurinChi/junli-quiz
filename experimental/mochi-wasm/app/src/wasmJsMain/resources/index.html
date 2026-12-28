@@ -12,6 +12,74 @@
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
   <link rel="manifest" href="./manifest.webmanifest">
   <script>
+    // 入站检测：先看是否设置了「默认进入旧版」，再检测浏览器是否支持新版所需的 Wasm GC。
+    // 需要跳转时直接跳旧版（保留当前 hash 路由）并停止继续解析，避免白白下载 wasm 资源。
+    (function () {
+      var redirect = null;
+      try {
+        var search = location.search || '';
+        var hash = location.hash || '';
+        var forceNew = /[?&]force=new(?:&|$)/.test(search);
+        var noSw = /[?&]nosw(?:[=&]|$)/.test(search);
+        var legacyDefault = false;
+        try { legacyDefault = localStorage.getItem('junli_default_version') === 'legacy'; } catch (_) {}
+        if (legacyDefault && !forceNew && !noSw) {
+          redirect = './legacy/' + (hash || '#/practice');
+        } else {
+          var supported = false;
+          try {
+            supported = typeof WebAssembly === 'object' && typeof WebAssembly.validate === 'function' &&
+              WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 10, 2, 95, 1, 127, 0, 96, 0, 1, 99, 0, 3, 2, 1, 1, 10, 7, 1, 5, 0, 251, 1, 0, 11]));
+          } catch (_) {}
+          if (!supported) redirect = './legacy/?fallback=1' + (hash || '#/practice');
+        }
+      } catch (_) {}
+      if (redirect) {
+        window.__junliRedirecting = true;
+        try { document.documentElement.style.visibility = 'hidden'; } catch (_) {}
+        location.replace(redirect);
+      }
+    })();
+  </script>
+  <script>
+    // 首屏资源（字体 / 图标 / 题库）与 wasm 并行下载：HTML 解析时就开始 fetch，
+    // 后续 Kotlin 侧再次 fetch 同一 URL 时直接复用这里的 Promise，不会重复下载。
+    (function () {
+      if (window.__junliRedirecting) return;
+      try {
+        var rawFetch = window.fetch.bind(window);
+        var pending = new Map();
+        var EARLY = [
+          'mochi-resources/font/noto_sans_common.ttf',
+          'mochi-resources/files/font/noto_sans.ttf',
+          'mochi-resources/mochi-icons/lucide.txt',
+          'mochi-resources/mochi-icons/lucide-aliases.txt',
+          'data/questions.json',
+          'data/knowledge.json',
+          'data/terms.json'
+        ];
+        for (var i = 0; i < EARLY.length; i++) {
+          var key = new URL(EARLY[i], location.href).href;
+          var promise = rawFetch(EARLY[i]);
+          promise.catch(function () {}); // 失败由实际消费方处理，避免提前触发未捕获拒绝提示
+          pending.set(key, promise);
+        }
+        window.fetch = function (input, init) {
+          try {
+            var isGet = !init || !init.method || String(init.method).toUpperCase() === 'GET';
+            var raw = typeof input === 'string' ? input : (input && input.url);
+            if (isGet && raw) {
+              var url = new URL(raw, location.href).href;
+              var early = pending.get(url);
+              if (early) { pending.delete(url); return early; }
+            }
+          } catch (_) {}
+          return rawFetch(input, init);
+        };
+      } catch (_) {}
+    })();
+  </script>
+  <script>
     // 兜底：少数浏览器 / WebView 的 navigator.languages 可能带非法标签（例如 "zh;q=0.9"），
     // Compose 用 new Intl.Locale(tag) 解析时会抛 RangeError 导致整页白屏，这里提前过滤掉非法项
     (function () {
@@ -31,48 +99,61 @@
   </script>
 </head>
 <body style="margin:0;height:100dvh;overflow:hidden;overscroll-behavior:none;background:#f2f2f7">
-  <div id="mochi" style="position:relative;width:100%;height:100%;touch-action:none">
-    <div id="boot" style="position:absolute;inset:0;z-index:10;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1c1c1e">
-      <div style="font-size:28px;font-weight:700">军理刷题</div>
-      <div style="font-size:14px;color:#6c6c70">正在加载题库…</div>
-    </div>
+  <div id="mochi" style="position:relative;width:100%;height:100%;touch-action:none"></div>
+  <div id="boot" style="position:fixed;inset:0;z-index:10;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1c1c1e;background:#f2f2f7">
+    <div style="font-size:28px;font-weight:700">军理刷题</div>
+    <div style="font-size:14px;color:#6c6c70">正在加载题库…</div>
   </div>
   <script>
-    // 新版默认挂在根目录：注销根作用域的旧版 Service Worker；
-    // 仅在确实从旧版根作用域升级上来时清理一次旧缓存，旧版在 ./legacy/ 的缓存保持不动
     (function () {
-      try {
-        if ('serviceWorker' in navigator) {
-          const rootScope = new URL('./', location.href).href;
-          navigator.serviceWorker.getRegistrations().then(list => {
-            const old = list.filter(reg => reg.scope === rootScope);
-            old.forEach(reg => reg.unregister());
-            if (old.length && 'caches' in window) {
-              caches.keys().then(keys => keys.forEach(k => { if (k.indexOf('junli-web') === 0) caches.delete(k); })).catch(() => {});
-            }
-          }).catch(() => {});
-        }
-      } catch (_) {}
-    })();
-    (function () {
-      // Wasm 画布挂载后淡出启动占位，再移除
+      if (window.__junliRedirecting) return;
+      // 新版默认挂在根目录：注册根作用域 Service Worker（预缓存静态资源，二次打开与离线可用）。
+      // 等首屏渲染完成后再注册：既不让预缓存和 wasm 抢带宽，也能让预缓存直接命中刚下载完的 HTTP 缓存。
+      // 旧版在 ./legacy/ 作用域内的 SW 与缓存互不影响；?nosw 时不注册，便于调试源码。
+      let swRegistered = false;
+      function registerSW() {
+        if (swRegistered) return;
+        swRegistered = true;
+        try {
+          if ('serviceWorker' in navigator && !/[?&]nosw(?:[=&]|$)/.test(location.search)) {
+            navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).catch(function () {});
+          }
+        } catch (_) {}
+      }
+
+      // Wasm 画布挂在 Mochi 容器的 Shadow DOM 里，普通 querySelector 找不到，需要递归穿透 shadowRoot。
+      // 轮询到画布挂载后淡出启动占位并移除，稍后再注册 Service Worker。
       const boot = document.getElementById('boot');
       const host = document.getElementById('mochi');
-      if (!boot || !host) return;
-      let fading = false;
-      const obs = new MutationObserver(() => {
-        if (fading || !host.querySelector('canvas')) return;
-        fading = true;
-        obs.disconnect();
-        boot.style.transition = 'opacity 200ms ease';
-        boot.style.opacity = '0';
-        setTimeout(() => boot.remove(), 220);
-      });
-      obs.observe(host, { childList: true, subtree: true });
+      function findCanvas(node) {
+        if (!node) return null;
+        if (node.tagName === 'CANVAS') return node;
+        const kids = Array.from(node.children || []);
+        if (node.shadowRoot) kids.push.apply(kids, Array.from(node.shadowRoot.children || []));
+        for (let i = 0; i < kids.length; i++) {
+          const hit = findCanvas(kids[i]);
+          if (hit) return hit;
+        }
+        return null;
+      }
+      function onReady() {
+        clearInterval(poll);
+        if (boot && boot.parentNode) {
+          boot.style.transition = 'opacity 200ms ease';
+          boot.style.opacity = '0';
+          setTimeout(function () { if (boot.parentNode) boot.parentNode.removeChild(boot); }, 220);
+        }
+        setTimeout(registerSW, 1500);
+      }
+      const poll = setInterval(function () {
+        if (findCanvas(host)) onReady();
+      }, 100);
+      setTimeout(registerSW, 15000);
     })();
   </script>
   <script>
     (function () {
+      if (window.__junliRedirecting) return;
       // 上游 MochiViewport.BrowserBackEffect 的 pushHistory()/popHistory() 会与 hash 路由互相打架，
       // 这里屏蔽它，改由本页的返回守卫统一处理手机系统返回手势。
       const rawPush = history.pushState.bind(history);
@@ -135,6 +216,13 @@
       });
     })();
   </script>
-  <script src="app.js"></script>
+  <script>
+    (function () {
+      if (window.__junliRedirecting) return;
+      var s = document.createElement('script');
+      s.src = 'app.js';
+      document.body.appendChild(s);
+    })();
+  </script>
 </body>
 </html>

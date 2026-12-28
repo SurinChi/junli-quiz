@@ -157,6 +157,7 @@ img { max-width: 100%; }
 .row-icon svg { width: 22px; height: 22px; }
 .row-main { flex: 1; min-width: 0; }
 .row-title { display: block; font-size: 17px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-sub { display: block; margin-top: 2px; font-size: 13px; line-height: 1.3; color: var(--secondary); }
 .row-value { flex: none; max-width: 58%; font-size: 16px; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row.destructive .row-title { color: var(--red); }
 .row.destructive .row-icon { color: var(--red); }
@@ -291,10 +292,25 @@ textarea.field { resize: none; min-height: 128px; display: block; }
 .drawer {
   position: relative; width: min(84vw, 360px); height: 100%; background: var(--surface);
   border-radius: 28px 0 0 28px; padding: calc(22px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
-  box-shadow: -12px 0 40px rgba(0, 0, 0, 0.16); animation: drawer-in 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); overflow-y: auto;
+  box-shadow: -12px 0 40px rgba(0, 0, 0, 0.16); animation: drawer-in 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+  display: flex; flex-direction: column; gap: 12px; overflow: hidden;
 }
+.drawer-body { flex: 1; min-height: 0; overflow-y: auto; }
 .drawer .card { box-shadow: none; border-radius: 20px; }
 .avatar-sm { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; flex: none; }
+.authors-box {
+  flex: none; display: flex; gap: 8px; padding: 10px 8px; border-radius: 22px;
+  background: var(--field); border: 1px solid var(--separator);
+}
+.author-item {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 6px 4px; border: 0; border-radius: 16px; background: transparent; color: var(--text);
+  transition: background 0.12s ease, transform 0.12s ease;
+}
+.author-item:active { background: var(--press); transform: scale(0.97); }
+.author-role { font-size: 12px; font-weight: 600; color: var(--primary); line-height: 1.2; }
+.author-avatar { width: 54px; height: 54px; border-radius: 50%; object-fit: cover; display: block; background: var(--surface); }
+.author-name { font-size: 13px; font-weight: 600; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- onboarding ---------- */
 .oobe { height: 100%; overflow-y: auto; padding: calc(26px + env(safe-area-inset-top)) 24px 120px; }
@@ -400,6 +416,10 @@ textarea.field { resize: none; min-height: 128px; display: block; }
 .dialog h2 { margin: 0 0 8px; font-size: 19px; font-weight: 700; text-align: center; }
 .dialog p { margin: 0 0 14px; font-size: 15px; line-height: 1.5; color: var(--secondary); text-align: center; white-space: pre-line; word-break: break-word; max-height: 50dvh; overflow-y: auto; }
 .dialog .dialog-body { margin-bottom: 12px; }
+.update-item + .update-item { margin-top: 14px; }
+.update-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.update-title { display: block; font-size: 16px; font-weight: 600; color: var(--text); line-height: 1.35; }
+.update-note { margin-top: 4px; font-size: 13px; line-height: 1.5; color: var(--secondary); }
 .dialog-actions { display: flex; gap: 10px; margin-top: 2px; }
 .dialog-actions.vertical { flex-direction: column; gap: 8px; }
 .dialog-btn { flex: 1; min-height: 46px; border: 0; border-radius: 15px; padding: 10px 12px; font-size: 16px; font-weight: 600; background: var(--field); color: var(--primary); }

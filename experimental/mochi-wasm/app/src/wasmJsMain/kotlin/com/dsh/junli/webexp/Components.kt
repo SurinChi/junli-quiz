@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,7 +55,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -84,6 +88,7 @@ import ui.feice.mochi.basic.MochiProgressBar
 import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSheetDetent
 import ui.feice.mochi.basic.MochiSurface
+import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.basic.Text
 import ui.feice.mochi.basic.rememberMochiSheetState
@@ -92,7 +97,9 @@ import ui.feice.mochi.ios.LocalIosPalette
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiCompactTitleScaffold
 import ui.feice.mochi.navigation.MochiLargeTitleScaffold
+import ui.feice.mochi.platform.loadWebResource
 import ui.feice.mochi.theme.MochiTheme
+import org.jetbrains.skia.Image as SkiaImage
 
 @Composable
 fun AppIcon(name: String, tint: Color = MochiTheme.colorScheme.primary, size: androidx.compose.ui.unit.Dp = 22.dp) {
@@ -504,6 +511,14 @@ fun MenuDrawer() {
     val scope = rememberCoroutineScope()
     val scrimInteraction = remember { MutableInteractionSource() }
     val panelInteraction = remember { MutableInteractionSource() }
+    var authorAvatar by remember { mutableStateOf<ImageBitmap?>(null) }
+    var contributorAvatar by remember { mutableStateOf<ImageBitmap?>(null) }
+    // 头像随抽屉首次打开再加载解码，不占用首屏下载
+    LaunchedEffect(Store.drawerOpen) {
+        if (!Store.drawerOpen) return@LaunchedEffect
+        if (authorAvatar == null) authorAvatar = decodeAvatar("files/avatars/avatar.png")
+        if (contributorAvatar == null) contributorAvatar = decodeAvatar("files/avatars/chunli.jpg")
+    }
     // 对齐 Android 端 MenuDrawer：遮罩淡入淡出，抽屉从右侧滑入滑出
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(visible = Store.drawerOpen, enter = fadeIn(), exit = fadeOut()) {
@@ -526,54 +541,149 @@ fun MenuDrawer() {
                     .width(320.dp)
                     .clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp))
                     .background(colors.surfaceContainerLowest)
-                    .padding(horizontal = 16.dp, vertical = 22.dp)
-                    .verticalScroll(rememberScrollState())
-                    .clickable(interactionSource = panelInteraction, indication = null) {},
+                    .padding(horizontal = 16.dp, vertical = 22.dp),
             ) {
-            MochiListSection {
-                MochiListRow(
-                    title = "SurinChi",
-                    leading = { Box(Modifier.size(48.dp).clip(CircleShape).background(colors.primary.copy(alpha = 0.2f))) },
-                    leadingStyle = ui.feice.mochi.list.MochiListLeadingStyle.Tile,
-                    leadingSize = 48.dp,
-                    chevron = true,
-                    onClick = { Store.drawerOpen = false; openExternal("https://surinchi.github.io") },
-                )
-                MochiListRow(
-                    title = "春离安然～",
-                    leading = { Box(Modifier.size(48.dp).clip(CircleShape).background(colors.secondary.copy(alpha = 0.2f))) },
-                    leadingStyle = ui.feice.mochi.list.MochiListLeadingStyle.Tile,
-                    leadingSize = 48.dp,
-                    onClick = {},
-                )
-                MochiListRow(title = "设置", leading = { AppIcon("settings") }, chevron = true, onClick = {
-                    Store.returnHash = currentHash(); Store.drawerOpen = false; navigate("#/settings")
-                })
-                MochiListRow(title = "题库更新", leading = { AppIcon("refresh-cw") }, chevron = true, onClick = {
-                    Store.returnHash = currentHash(); Store.drawerOpen = false; navigate("#/bankUpdate")
-                })
-                MochiListRow(title = "反馈", leading = { AppIcon("mail") }, chevron = true, onClick = {
-                    Store.returnHash = currentHash(); Store.drawerOpen = false; navigate("#/feedback")
-                })
-                MochiListRow(title = "开源软件许可", leading = { AppIcon("info") }, chevron = true, onClick = {
-                    Store.returnHash = currentHash(); Store.drawerOpen = false; navigate("#/licenses")
-                })
-                MochiListRow(title = "用户协议", leading = { AppIcon("lock") }, chevron = true, onClick = {
-                    Store.returnHash = currentHash(); Store.drawerOpen = false; navigate("#/agreement")
-                })
-                if (isAndroidUserAgent()) {
-                    MochiListRow(
-                        title = if (Store.androidDownloadBusy) "正在获取 Android 版本…" else "下载Android端",
-                        leading = { AppIcon("download") },
-                        chevron = true,
-                        onClick = { Store.downloadAndroid(scope) },
-                    )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .clickable(interactionSource = panelInteraction, indication = null) {},
+                ) {
+                    MochiListSection {
+                        MochiListRow(title = "设置", leading = { AppIcon("settings") }, chevron = true, onClick = {
+                            Store.returnHash = currentHash(); Store.drawerOpen = false; navigate("#/settings")
+                        })
+                        MochiListRow(title = "题库勘误/新增", leading = { AppIcon("refresh-cw") }, chevron = true, onClick = {
+                            Store.returnHash = currentHash(); Store.drawerOpen = false; navigate("#/bankUpdate")
+                        })
+                        MochiListRow(title = "反馈", leading = { AppIcon("mail") }, chevron = true, onClick = {
+                            Store.returnHash = currentHash(); Store.drawerOpen = false; navigate("#/feedback")
+                        })
+                        MochiListRow(title = "开源软件许可", leading = { AppIcon("info") }, chevron = true, onClick = {
+                            Store.returnHash = currentHash(); Store.drawerOpen = false; navigate("#/licenses")
+                        })
+                        MochiListRow(title = "用户协议", leading = { AppIcon("lock") }, chevron = true, onClick = {
+                            Store.returnHash = currentHash(); Store.drawerOpen = false; navigate("#/agreement")
+                        })
+                        if (isAndroidUserAgent()) {
+                            MochiListRow(
+                                title = if (Store.androidDownloadBusy) "正在获取 Android 版本…" else "下载Android端",
+                                leading = { AppIcon("download") },
+                                chevron = true,
+                                onClick = { Store.downloadAndroid(scope) },
+                            )
+                        }
+                        MochiListRow(title = "切回旧版", leading = { AppIcon("history") }, chevron = true, onClick = {
+                            Store.drawerOpen = false
+                            openLegacySite()
+                        })
+                    }
                 }
-                MochiListRow(title = "切回旧版", leading = { AppIcon("history") }, chevron = true, onClick = {
-                    Store.drawerOpen = false
-                    openLegacySite()
-                })
+                Spacer(Modifier.height(12.dp))
+                AuthorsBox(authorAvatar, contributorAvatar)
             }
+        }
+    }
+}
+
+private suspend fun decodeAvatar(path: String): ImageBitmap? = runCatching {
+    SkiaImage.makeFromEncoded(loadWebResource(path)).toComposeImageBitmap()
+}.getOrNull()
+
+@Composable
+private fun AuthorTile(role: String, name: String, avatar: ImageBitmap?, tint: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val colors = MochiTheme.colorScheme
+    val styles = MochiTheme.textStyles
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .clip(MochiTheme.shapes.large)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+    ) {
+        Text(role, style = styles.footnote, color = tint)
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier.size(54.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (avatar != null) {
+                Image(
+                    bitmap = avatar,
+                    contentDescription = name,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            } else {
+                Text(name.take(1), style = styles.titleMedium, color = tint)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(name, style = styles.footnote, color = colors.onSurface)
+    }
+}
+
+/** 抽屉底部的作者 / 贡献者展示框：头像 + 身份 + 名称，点击行为与旧版一致。 */
+@Composable
+private fun AuthorsBox(authorAvatar: ImageBitmap?, contributorAvatar: ImageBitmap?) {
+    val colors = MochiTheme.colorScheme
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surfaceContainerLow)
+            .border(1.dp, colors.outlineVariant.copy(alpha = 0.45f), shape)
+            .padding(horizontal = 6.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        AuthorTile("作者", "SurinChi", authorAvatar, colors.primary, Modifier.weight(1f)) {
+            openExternal("https://surinchi.github.io")
+        }
+        AuthorTile("贡献者", "春离安然～", contributorAvatar, colors.secondary, Modifier.weight(1f)) {}
+    }
+}
+
+/** 重要更新公告：每个版本关闭一次后不再弹出；第一项可直接内联切换「取消二次确认」。 */
+@Composable
+fun AnnouncementHost() {
+    val colors = MochiTheme.colorScheme
+    val styles = MochiTheme.textStyles
+    val settings = Store.state.settings
+    MochiDialog(
+        visible = Store.announcementVisible,
+        onDismissRequest = { Store.markAnnouncementSeen() },
+        title = "重要更新",
+        actions = persistentListOf(
+            MochiDialogAction("知道了", MochiDialogActionRole.Primary) {},
+        ),
+        dismissOnOutsideTap = false,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("1. 取消二次确认", style = styles.titleMedium, color = colors.onSurface, modifier = Modifier.weight(1f))
+                    MochiSwitch(checked = settings.instantSubmit, onCheckedChange = {
+                        settings.instantSubmit = it
+                        Store.commit()
+                    })
+                }
+                Text(
+                    "开启后答题不再展示“提交”，选中答案即提交。关闭此公告后，可以在设置中随时调整。",
+                    style = styles.footnote,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text("2. 优化加载策略", style = styles.titleMedium, color = colors.onSurface)
+                Text(
+                    "让加载网页的速度得到火箭般的提升。",
+                    style = styles.footnote,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
         }
     }

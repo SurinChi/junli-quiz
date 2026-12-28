@@ -22,9 +22,11 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
-const val APP_VERSION = "1.19"
+const val APP_VERSION = "1.20"
 const val BANK_VERSION = "1.6"
 const val STORAGE_KEY = "junli_web_v1"
+const val DEFAULT_VERSION_KEY = "junli_default_version"
+const val ANNOUNCEMENT_SEEN_KEY = "junli_announcement_seen"
 const val FORM_ENDPOINT = "https://formsubmit.co/ajax/fefd9a52529fdb8abd5a26d33ed06ed4"
 const val SITE_URL = "https://surinchi.github.io/junli-quiz/"
 const val RANDOM_COUNT = 20
@@ -66,6 +68,7 @@ data class Settings(
     var saveCardShowTime: Boolean = false,
     var saveCardShowStatus: Boolean = false,
     var saveCardShowProgress: Boolean = true,
+    var instantSubmit: Boolean = false,
     var autoAdvanceDefaultMigrated: Boolean = true,
 )
 
@@ -234,6 +237,7 @@ fun loadAppState(): AppState {
                 saveCardShowTime = settingsEl["saveCardShowTime"]?.jsonPrimitive?.asBoolOrNull() ?: saveCardShowTime
                 saveCardShowStatus = settingsEl["saveCardShowStatus"]?.jsonPrimitive?.asBoolOrNull() ?: saveCardShowStatus
                 saveCardShowProgress = settingsEl["saveCardShowProgress"]?.jsonPrimitive?.asBoolOrNull() ?: saveCardShowProgress
+                instantSubmit = settingsEl["instantSubmit"]?.jsonPrimitive?.asBoolOrNull() ?: instantSubmit
                 autoAdvanceDefaultMigrated = true
                 if (settingsEl["autoAdvanceDefaultMigrated"]?.jsonPrimitive?.asBoolOrNull() != true &&
                     autoAdvanceSeconds == 3.0) autoAdvanceSeconds = 0.7
@@ -292,6 +296,7 @@ fun makeBackupJson(state: AppState): String {
                 put("saveCardShowTime", s.saveCardShowTime)
                 put("saveCardShowStatus", s.saveCardShowStatus)
                 put("saveCardShowProgress", s.saveCardShowProgress)
+                put("instantSubmit", s.instantSubmit)
             }
             putJsonObject("questionRecords") {
                 state.questionRecords.forEach { (k, r) ->
@@ -419,6 +424,7 @@ fun parseBackup(raw: String): AppState {
             saveCardShowTime = readBackupBool(obj["saveCardShowTime"], false),
             saveCardShowStatus = readBackupBool(obj["saveCardShowStatus"], false),
             saveCardShowProgress = readBackupBool(obj["saveCardShowProgress"], true),
+            instantSubmit = readBackupBool(obj["instantSubmit"], false),
         )
     } else Settings()
 

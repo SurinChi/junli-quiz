@@ -4,6 +4,7 @@ import {
   ico, esc, $, $$, round1, clamp, uid, shuffle, formatTime, formatDuration, formatSize,
   formatClock, displayName, lettersOf, state, saveState, saveStateSoon,
   toast, showDialog, inputDialog, sortSaves, modeTitle, defaultState,
+  ANNOUNCEMENT_SEEN_KEY, isLegacyDefault, setLegacyDefault,
 } from './js/core.js';
 
 const app = $('#app');
@@ -33,7 +34,7 @@ const AGREEMENT_SECTIONS = [
   ['一、服务内容', '“军理刷题”网页版是一款在浏览器本地运行的军事理论学习工具，提供单项选择题练习、知识点速记、名词解释和本地学习记录。题库与学习资料仅供学习参考，不代表官方答案。'],
   ['二、使用方式', '本站无需注册账号，也不提供在线账号服务。请按自己的学习需要合理使用；请勿将本站用于考试作弊或其他违反法律法规和考场规则的用途。'],
   ['三、本地数据', '答题记录、存档和设置只保存在当前浏览器的本地存储（localStorage）中。你可以通过设置页或浏览器清除站点数据来删除它们；清除浏览器数据、更换浏览器或更换设备后不会同步。'],
-  ['四、联网与数据', '只有反馈和题库更新会在你点击发送时联网：把你填写的内容、应用版本、题库版本、浏览器信息和主动添加的附件通过 FormSubmit 发到作者邮箱。本站不会上传你的学习记录。'],
+  ['四、联网与数据', '只有反馈和题库勘误/新增会在你点击发送时联网：把你填写的内容、应用版本、题库版本、浏览器信息和主动添加的附件通过 FormSubmit 发到作者邮箱。本站不会上传你的学习记录。'],
   ['五、内容与责任', '我们尽力校对题库和知识点，但不保证全部内容完全无误。请自行判断并合理使用；因依赖本站内容或使用本站产生的后果，由使用者自行承担。'],
   ['六、协议变更', '本协议可能随版本更新而调整。协议更新后继续使用本站，即表示你接受更新后的内容；如不同意，请停止使用。'],
 ];
@@ -179,15 +180,17 @@ function openDrawer() {
   const layer = document.createElement('div');
   layer.className = 'drawer-layer';
   layer.id = 'drawer-layer';
-  layer.innerHTML = `<div class="drawer-scrim"></div><aside class="drawer" aria-label="菜单"><div class="card">
-    <button class="row clickable has-icon" data-drawer="profile"><span class="row-icon avatar-icon"><img class="avatar-sm" src="./assets/avatar.png" alt=""></span><span class="row-title">SurinChi</span><span class="chevron">${ic('chevron')}</span></button>
-    <button class="row clickable has-icon" data-drawer="ack"><span class="row-icon avatar-icon"><img class="avatar-sm" src="./assets/chunli.jpg" alt=""></span><span class="row-title">春离安然～</span></button>
+  layer.innerHTML = `<div class="drawer-scrim"></div><aside class="drawer" aria-label="菜单"><div class="drawer-body card">
     <button class="row clickable has-icon" data-drawer="#/settings"><span class="row-icon">${ic('settings')}</span><span class="row-main"><span class="row-title">设置</span></span><span class="chevron">${ic('chevron')}</span></button>
-    <button class="row clickable has-icon" data-drawer="#/bankUpdate"><span class="row-icon">${ic('refresh')}</span><span class="row-main"><span class="row-title">题库更新</span></span><span class="chevron">${ic('chevron')}</span></button>
+    <button class="row clickable has-icon" data-drawer="#/bankUpdate"><span class="row-icon">${ic('refresh')}</span><span class="row-main"><span class="row-title">题库勘误/新增</span></span><span class="chevron">${ic('chevron')}</span></button>
     <button class="row clickable has-icon" data-drawer="#/feedback"><span class="row-icon">${ic('mail')}</span><span class="row-main"><span class="row-title">反馈</span></span><span class="chevron">${ic('chevron')}</span></button>
     <button class="row clickable has-icon" data-drawer="#/licenses"><span class="row-icon">${ic('info')}</span><span class="row-main"><span class="row-title">开源软件许可</span></span><span class="chevron">${ic('chevron')}</span></button>
     <button class="row clickable has-icon" data-drawer="#/agreement"><span class="row-icon">${ic('lock')}</span><span class="row-main"><span class="row-title">用户协议</span></span><span class="chevron">${ic('chevron')}</span></button>
     <button class="row clickable has-icon" data-drawer="new"><span class="row-icon">${ic('refresh')}</span><span class="row-main"><span class="row-title">切换新版</span></span><span class="chevron">${ic('chevron')}</span></button>
+  </div>
+  <div class="authors-box" aria-label="作者与贡献者">
+    <button class="author-item" type="button" data-drawer="profile"><span class="author-role">作者</span><img class="author-avatar" src="./assets/avatar.png" alt=""><span class="author-name">SurinChi</span></button>
+    <button class="author-item" type="button" data-drawer="ack"><span class="author-role">贡献者</span><img class="author-avatar" src="./assets/chunli.jpg" alt=""><span class="author-name">春离安然～</span></button>
   </div></aside>`;
   overlays.appendChild(layer);
   layer.querySelector('.drawer-scrim').addEventListener('click', closeDrawer);
@@ -195,7 +198,7 @@ function openDrawer() {
     const target = btn.dataset.drawer;
     if (target === 'profile') { closeDrawer(); window.open('https://surinchi.github.io', '_blank', 'noopener'); return; }
     if (target === 'ack') return;
-    if (target === 'new') { closeDrawer(); location.href = '../' + (location.hash || '#/practice'); return; }
+    if (target === 'new') { closeDrawer(); location.href = '../?force=new' + (location.hash || '#/practice'); return; }
     if (['practice', 'knowledge', 'terms'].includes(currentRoute.name)) returnHash = currentHash();
     navigate(target);
   }));
@@ -236,6 +239,7 @@ function bindOobe() {
   $('#oobe-finish')?.addEventListener('click', () => {
     state.onboarded = true;
     saveState();
+    try { localStorage.setItem(ANNOUNCEMENT_SEEN_KEY, APP_VERSION); } catch (_) {}
     history.replaceState(null, '', '#/practice');
     renderApp(false);
   });
@@ -638,9 +642,10 @@ function renderQuizScreen(id) {
     footer = `<button class="btn glass compact" id="prev-btn" ${idx === 0 ? 'disabled' : ''}>上一题</button>
       <button class="btn primary compact" id="next-btn">${idx === total - 1 ? '查看结果' : '下一题'}</button>`;
   } else {
+    const instant = !!state.settings.instantSubmit;
     footer = `<button class="btn glass compact" id="prev-btn" ${idx === 0 ? 'disabled' : ''}>上一题</button>
       <button class="btn glass compact" id="next-btn" ${idx === total - 1 ? 'disabled' : ''}>下一题</button>
-      <button class="btn primary compact" id="submit-btn" ${selected ? '' : 'disabled'}>提交</button>`;
+      ${instant ? '' : `<button class="btn primary compact" id="submit-btn" ${selected ? '' : 'disabled'}>提交</button>`}`;
   }
 
   return screenWrap(`${topbarBack(MODE_LABEL[save.mode] || '练习', parent, subtitle, `<button class="top-right-text" id="open-panel">题目</button>`)}
@@ -649,7 +654,7 @@ function renderQuizScreen(id) {
       <div class="quiz-question">${esc(q.stem)}</div>
       <div class="options">${optionsHtml}</div>
       ${feedback}
-      ${isExam ? '<p class="form-note">考试进行中不显示对错；交卷后统一记录。</p>' : ''}
+      ${isExam ? '<p class="form-note">考试进行中不显示对错；交卷后统一记录。</p>' : (!submitted && state.settings.instantSubmit ? '<p class="form-note">已开启「取消二次确认」，选中答案即提交。</p>' : '')}
     </div>
     <div class="quiz-footer">${footer}</div>`, 'quiz-screen');
 }
@@ -670,6 +675,7 @@ function chooseOption(opt) {
   save.answers = save.answers || {};
   save.answers[q.id] = [opt];
   save.updatedAt = Date.now();
+  if (save.mode !== 'exam' && state.settings.instantSubmit) { submitCurrentAnswer(); return; }
   saveState();
   renderApp(true);
 }
@@ -1089,7 +1095,7 @@ function readBackupIntList(value, field) {
 function makeBackupObject() {
   const s = state.settings || {};
   const settings = {};
-  for (const key of ['autoAdvanceEnabled', 'autoAdvanceSeconds', 'saveCardShowAccuracy', 'saveCardShowTime', 'saveCardShowStatus', 'saveCardShowProgress']) settings[key] = s[key];
+  for (const key of ['autoAdvanceEnabled', 'autoAdvanceSeconds', 'saveCardShowAccuracy', 'saveCardShowTime', 'saveCardShowStatus', 'saveCardShowProgress', 'instantSubmit']) settings[key] = s[key];
   const quizSaves = state.quizSaves.map(save => {
     const obj = {
       id: save.id, mode: String(save.mode || '').toUpperCase(), createdAt: save.createdAt, updatedAt: save.updatedAt,
@@ -1205,6 +1211,7 @@ function normalizeBackupObject(root) {
       saveCardShowTime: readBackupBool(raw.saveCardShowTime, false),
       saveCardShowStatus: readBackupBool(raw.saveCardShowStatus, false),
       saveCardShowProgress: readBackupBool(raw.saveCardShowProgress, true),
+      instantSubmit: readBackupBool(raw.instantSubmit, false),
     };
   }
   const questionRecords = parseBackupQuestionRecords(data.questionRecords);
@@ -1324,6 +1331,9 @@ function applyBackupImport(remote, mode) {
 function switchRow(id, label, checked) {
   return `<div class="row"><span class="row-main"><span class="row-title">${label}</span></span><label class="switch"><input type="checkbox" id="${id}" ${checked ? 'checked' : ''}><span class="switch-track"></span><span class="switch-thumb"></span></label></div>`;
 }
+function switchRowSub(id, label, sub, checked) {
+  return `<div class="row"><span class="row-main"><span class="row-title">${label}</span><span class="row-sub">${sub}</span></span><label class="switch"><input type="checkbox" id="${id}" ${checked ? 'checked' : ''}><span class="switch-track"></span><span class="switch-thumb"></span></label></div>`;
+}
 
 function renderSettingsScreen() {
   const s = state.settings;
@@ -1342,7 +1352,14 @@ function renderSettingsScreen() {
           <input type="range" id="seconds-slider" min="0" max="10" step="0.1" value="${Number(s.autoAdvanceSeconds)}" style="--fill:${fill}%">
         </div>
         <button class="row clickable ${s.autoAdvanceEnabled ? '' : 'hidden'}" id="seconds-exact" type="button"><span class="row-main"><span class="row-title">精确输入</span></span><span class="row-value">0–10 秒</span><span class="chevron">${ic('chevron')}</span></button>
+        ${switchRowSub('set-instant-submit', '取消二次确认', '开启后选中答案即提交', s.instantSubmit)}
       </div>
+
+      <div class="section-header">启动</div>
+      <div class="card">
+        ${switchRow('set-default-legacy', '默认进入旧版', isLegacyDefault())}
+      </div>
+      <div class="section-footer">开启后，下次从根地址打开会自动进入旧版；可在任意版本随时关闭。</div>
 
       <div class="section-header">存档卡片</div>
       <div class="card">
@@ -1417,6 +1434,13 @@ function bindSettings() {
     saveState();
     if (slider) slider.value = String(s.autoAdvanceSeconds);
     syncSliderVisual();
+  });
+  const instantSubmitEl = $('#set-instant-submit');
+  instantSubmitEl?.addEventListener('change', () => { s.instantSubmit = instantSubmitEl.checked; saveState(); });
+  const legacyDefaultEl = $('#set-default-legacy');
+  legacyDefaultEl?.addEventListener('change', () => {
+    setLegacyDefault(legacyDefaultEl.checked);
+    toast(legacyDefaultEl.checked ? '下次打开将默认进入旧版' : '下次打开将默认进入新版');
   });
   const toggles = [['set-show-accuracy', 'saveCardShowAccuracy'], ['set-show-time', 'saveCardShowTime'], ['set-show-status', 'saveCardShowStatus'], ['set-show-progress', 'saveCardShowProgress']];
   toggles.forEach(([id, key]) => {
@@ -1593,11 +1617,11 @@ function bindLicenses() {
 
 function baseFormFields(type) {
   return [
-    ['_subject', `军理刷题${type === 'feedback' ? '网页反馈' : '网页题库更新'} · ${APP_VERSION}`],
+    ['_subject', `军理刷题${type === 'feedback' ? '网页反馈' : '网页题库勘误/新增'} · ${APP_VERSION}`],
     ['_template', 'table'],
     ['_captcha', 'false'],
     ['_url', location.href.split('#')[0]],
-    ['类型', type === 'feedback' ? '网页反馈' : '网页题库更新'],
+    ['类型', type === 'feedback' ? '网页反馈' : '网页题库勘误/新增'],
     ['应用版本', APP_VERSION],
     ['题库版本', BANK_VERSION],
     ['题库题目数量', String(questions.length)],
@@ -1688,9 +1712,9 @@ function updateBankFilesUI() {
 }
 function renderBankUpdateScreen() {
   bankFiles = [];
-  return screenWrap(`${topbarBack('题库更新', returnHash || '#/practice')}
+  return screenWrap(`${topbarBack('题库勘误/新增', returnHash || '#/practice')}
     <div class="content narrow">
-      <div class="section-header">更新说明</div>
+      <div class="section-header">勘误/新增说明</div>
       <div class="card"><div class="form-pad form-stack">
         <div><textarea class="field" id="bank-content" maxlength="4000" placeholder="补充或修正的题目、选项、答案或知识点"></textarea><div class="field-meta"><span id="bank-count">0</span> / 4000</div></div>
         <input class="field" id="bank-contact" maxlength="80" placeholder="联系方式（可选）" autocomplete="email">
@@ -1701,7 +1725,7 @@ function renderBankUpdateScreen() {
         <div class="form-pad"><button class="btn glass compact" id="bank-add" type="button">添加附件</button><input type="file" id="bank-file-input" multiple hidden></div>
       </div>
       <p class="form-note" id="bank-note">最多 ${MAX_ATTACHMENTS} 个，总计不超过 10MB。</p>
-      <button class="btn primary" id="bank-send" type="button" disabled>发送题库更新</button>
+      <button class="btn primary" id="bank-send" type="button" disabled>发送勘误/新增</button>
       <p class="form-note">会附带应用版本、题库版本和浏览器信息。</p>
     </div>`);
 }
@@ -1727,18 +1751,18 @@ function bindBankUpdate() {
     if (!content.value.trim() && !bankFiles.length) return;
     if (total > MAX_ATTACHMENT_BYTES) { toast('附件总计不能超过 10MB'); return; }
     send.disabled = true;
-    setButtonBusy(send, true, '发送中…', '发送题库更新');
+    setButtonBusy(send, true, '发送中…', '发送勘误/新增');
     const files = bankFiles.slice();
     const fields = baseFormFields('bank');
-    fields.push(['更新说明', content.value.trim() || '（未填写，见附件）']);
+    fields.push(['勘误/新增说明', content.value.trim() || '（未填写，见附件）']);
     appendContact(fields, contact.value);
     if (files.length) fields.push(['附件数量', String(files.length)]);
     let result;
     try { result = await submitFormData(fields, files); }
     catch (err) { result = { status: 'error', message: err?.message || '请检查网络后重试。' }; }
-    setButtonBusy(send, false, '', '发送题库更新');
+    setButtonBusy(send, false, '', '发送勘误/新增');
     updateBankFilesUI();
-    await showFormResult(result, '已发送，谢谢你的题库更新。');
+    await showFormResult(result, '已发送，谢谢你的勘误/新增。');
   });
   refresh();
 }
@@ -1833,6 +1857,39 @@ app.addEventListener('click', e => {
   if (Date.now() < suppressClickUntil) { e.preventDefault(); e.stopPropagation(); }
 }, true);
 
+// ---------- 重要更新公告 ----------
+
+function maybeShowAnnouncement() {
+  if (!state.onboarded) return;
+  let seen = null;
+  try { seen = localStorage.getItem(ANNOUNCEMENT_SEEN_KEY); } catch (_) {}
+  if (seen === APP_VERSION) return;
+  const body = `<div class="update-item">
+      <div class="update-row"><span class="update-title">1. 取消二次确认</span><label class="switch"><input type="checkbox" id="update-instant-submit" ${state.settings.instantSubmit ? 'checked' : ''}><span class="switch-track"></span><span class="switch-thumb"></span></label></div>
+      <div class="update-note">开启后答题不再展示“提交”，选中答案即提交。关闭此公告后，可以在设置中随时调整。</div>
+    </div>
+    <div class="update-item">
+      <div class="update-title">2. 优化加载策略</div>
+      <div class="update-note">让加载网页的速度得到火箭般的提升。</div>
+    </div>`;
+  showDialog({
+    title: '重要更新',
+    body,
+    dismissible: true,
+    actions: [{ label: '知道了', value: 'ok', role: 'primary' }],
+    onOpen(backdrop) {
+      const el = $('#update-instant-submit', backdrop);
+      el?.addEventListener('change', () => {
+        state.settings.instantSubmit = el.checked;
+        saveState();
+        if (currentRoute.name === 'settings') renderApp(true);
+      });
+    },
+  }).then(() => {
+    try { localStorage.setItem(ANNOUNCEMENT_SEEN_KEY, APP_VERSION); } catch (_) {}
+  });
+}
+
 // ---------- boot ----------
 
 async function init() {
@@ -1853,6 +1910,8 @@ async function init() {
   if (!location.hash || location.hash === '#/' || location.hash === '#') history.replaceState(null, '', '#/practice');
   window.addEventListener('hashchange', () => renderApp(false));
   renderApp(false);
+  if (/[?&]fallback=1(?:&|$)/.test(location.search)) setTimeout(() => toast('当前浏览器不支持新版，已自动切换到旧版'), 300);
+  maybeShowAnnouncement();
   if ('serviceWorker' in navigator && !location.search.includes('nosw')) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
   }

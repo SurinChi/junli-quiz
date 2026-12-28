@@ -2,7 +2,9 @@ package com.dsh.junli.webexp
 
 import kotlinx.browser.localStorage
 import kotlinx.browser.window
+import kotlinx.coroutines.async
 import kotlinx.coroutines.await
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.contentOrNull
@@ -24,10 +26,13 @@ private suspend fun fetchText(url: String): String {
     return response.text().await<JsString>().toString()
 }
 
-suspend fun loadBank() {
-    Bank.questions = apiJson.decodeFromString<List<Question>>(fetchText("data/questions.json"))
-    Bank.knowledge = apiJson.decodeFromString<List<Knowledge>>(fetchText("data/knowledge.json"))
-    Bank.terms = apiJson.decodeFromString<List<Term>>(fetchText("data/terms.json"))
+suspend fun loadBank() = coroutineScope {
+    val questions = async { fetchText("data/questions.json") }
+    val knowledge = async { fetchText("data/knowledge.json") }
+    val terms = async { fetchText("data/terms.json") }
+    Bank.questions = apiJson.decodeFromString<List<Question>>(questions.await())
+    Bank.knowledge = apiJson.decodeFromString<List<Knowledge>>(knowledge.await())
+    Bank.terms = apiJson.decodeFromString<List<Term>>(terms.await())
 }
 
 @Serializable
@@ -226,11 +231,11 @@ fun navigate(hash: String) {
 }
 
 fun baseFormFields(type: String): List<Pair<String, String>> = listOf(
-    "_subject" to "军理刷题${if (type == "feedback") "网页反馈" else "网页题库更新"} · $APP_VERSION",
+    "_subject" to "军理刷题${if (type == "feedback") "网页反馈" else "网页题库勘误/新增"} · $APP_VERSION",
     "_template" to "table",
     "_captcha" to "false",
     "_url" to window.location.href.substringBefore('#'),
-    "类型" to if (type == "feedback") "网页反馈" else "网页题库更新",
+    "类型" to if (type == "feedback") "网页反馈" else "网页题库勘误/新增",
     "应用版本" to APP_VERSION,
     "题库版本" to BANK_VERSION,
     "题库题目数量" to Bank.questions.size.toString(),

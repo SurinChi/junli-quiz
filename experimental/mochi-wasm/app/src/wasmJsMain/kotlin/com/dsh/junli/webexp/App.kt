@@ -45,6 +45,10 @@ object Store {
     var sheetVisible by mutableStateOf(false)
     // 宽屏题目面板是否停靠展示（独立于备份数据的界面偏好，按浏览器记住上次选择）
     var dockPanelShown by mutableStateOf(localStorageGet(DOCK_PANEL_PREF_KEY) != "0")
+    // 是否默认启动旧版（浏览器本地偏好，两个版本共用同一个 localStorage 键）
+    var defaultLegacy by mutableStateOf(localStorageGet(DEFAULT_VERSION_KEY) == "legacy")
+    // 重要更新公告是否显示（每个版本关闭一次后不再弹出）
+    var announcementVisible by mutableStateOf(false)
     var oobeStep by mutableStateOf(0)
     var returnHash by mutableStateOf("#/practice")
     var searchFilter by mutableStateOf("all")
@@ -74,6 +78,16 @@ object Store {
     fun setDockPanelShown(shown: Boolean) {
         dockPanelShown = shown
         localStorageSet(DOCK_PANEL_PREF_KEY, if (shown) "1" else "0")
+    }
+
+    fun setDefaultLegacy(enabled: Boolean) {
+        defaultLegacy = enabled
+        localStorageSet(DEFAULT_VERSION_KEY, if (enabled) "legacy" else "new")
+    }
+
+    fun markAnnouncementSeen() {
+        localStorageSet(ANNOUNCEMENT_SEEN_KEY, APP_VERSION)
+        announcementVisible = false
     }
 
     fun toast(message: String, ms: Long = 1800L) {
@@ -274,7 +288,12 @@ object Store {
         if (submitted) return
         save.answers[q.id] = mutableListOf(opt)
         save.updatedAt = currentTimeMillis()
-        commit()
+        // 开启「取消二次确认」后，练习模式选中答案即直接提交
+        if (save.mode != Text.MODE_EXAM && state.settings.instantSubmit) {
+            submitCurrentAnswer()
+        } else {
+            commit()
+        }
     }
 
     fun submitCurrentAnswer() {
@@ -627,7 +646,7 @@ object Store {
             try {
                 val fields = baseFormFields(type).toMutableList()
                 if (type == "feedback") fields.add("反馈内容" to content.trim())
-                else fields.add("更新说明" to content.trim().ifEmpty { "（未填写，见附件）" })
+                else fields.add("勘误/新增说明" to content.trim().ifEmpty { "（未填写，见附件）" })
                 val c = contact.trim()
                 if (c.isNotEmpty()) {
                     fields.add("联系方式" to c)
@@ -639,7 +658,7 @@ object Store {
                 val message = (data?.get("message")?.toString()?.trim('"') ?: text).take(800)
                 val success = data?.get("success")?.toString()?.equals("true", ignoreCase = true) == true
                 val activation = Regex("activat|激活", RegexOption.IGNORE_CASE).containsMatchIn(message)
-                val successText = if (type == "feedback") "已发送，谢谢你的反馈。" else "已发送，谢谢你的题库更新。"
+                val successText = if (type == "feedback") "已发送，谢谢你的反馈。" else "已发送，谢谢你的勘误/新增。"
                 when {
                     success -> showInfo("已发送", message.ifEmpty { successText })
                     activation -> showInfo(

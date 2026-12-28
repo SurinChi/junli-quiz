@@ -23,11 +23,11 @@ import androidx.compose.ui.text.platform.Font
 import kotlinx.browser.window
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ui.feice.mochi.basic.MochiTabBarDefaults
 import ui.feice.mochi.basic.MochiTabItem
-import ui.feice.mochi.icons.MochiLucide
 import ui.feice.mochi.ios.MochiIosTheme
 import ui.feice.mochi.navigation.MochiTabScaffold
 import ui.feice.mochi.navigation.rememberMochiTabScaffoldState
@@ -38,11 +38,10 @@ import ui.feice.mochi.platform.readBundledResource
 import ui.feice.mochi.theme.MochiTextStyles
 import ui.feice.mochi.theme.defaultTextStyles
 
+// 只预加载运行时真正会用到的资源；lucide-index / lucide-zh 仅用于图标目录搜索，本应用不调用 MochiLucide.preload()
 private val startupResources = listOf(
     "mochi-icons/lucide.txt",
-    "mochi-icons/lucide-index.txt",
     "mochi-icons/lucide-aliases.txt",
-    "mochi-icons/lucide-zh.txt",
     "files/font/noto_sans.ttf",
     "font/noto_sans_common.ttf",
 )
@@ -88,10 +87,13 @@ private fun appTextStyles(): MochiTextStyles {
 
 fun main() {
     MainScope().launch {
-        preloadWebResources(startupResources)
-        MochiLucide.preload()
-        loadBank()
+        // 字体 / 图标与题库 JSON 并行等待（index.html 在解析时已提前发起这些请求）
+        coroutineScope {
+            launch { preloadWebResources(startupResources) }
+            launch { loadBank() }
+        }
         Store.state = loadAppState()
+        Store.announcementVisible = Store.state.onboarded && localStorageGet(ANNOUNCEMENT_SEEN_KEY) != APP_VERSION
         Store.route = parseRoute()
         window.addEventListener("hashchange", { Store.route = parseRoute() })
         MochiViewport("mochi") {
@@ -218,6 +220,7 @@ private fun QuizApp() {
         }
         MenuDrawer()
         DialogHost()
+        AnnouncementHost()
         ToastHost()
     }
 }

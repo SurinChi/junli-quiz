@@ -30,18 +30,30 @@ kotlin {
     }
 }
 
-// 复用生产版题库与上游 Mochi 网页字体/图标资源（仅本地实验，不改动生产文件）
+// 复用生产版题库；mochi-resources 只打包运行时真正用到的文件：
+//   - 两款字体使用 tools/subset_fonts.py 生成的子集（fonts/，随仓库提交）
+//   - 图标只需 lucide.txt + 别名表（不再调用 MochiLucide.preload()，不需要 index/zh 搜索目录）
+// 上游示例里的 serif/mono/doto 字体、示例照片、头像等不再进入产物。
 tasks.named<ProcessResources>("wasmJsProcessResources") {
     from(rootProject.layout.projectDirectory.dir("../../data")) {
         into("data")
     }
-    from(rootProject.layout.projectDirectory.dir("upstream/example-web/resources")) {
-        into("mochi-resources")
+    from(rootProject.layout.projectDirectory.dir("fonts/noto_sans_common.ttf")) {
+        into("mochi-resources/font")
     }
-    from(rootProject.layout.projectDirectory.dir("upstream/example/src/commonMain/composeResources/files")) {
-        into("mochi-resources/files")
+    from(rootProject.layout.projectDirectory.dir("fonts/noto_sans.ttf")) {
+        into("mochi-resources/files/font")
     }
-    from(rootProject.layout.projectDirectory.dir("upstream/mochi-icons/src/androidMain/assets")) {
-        into("mochi-resources")
+    from(rootProject.layout.projectDirectory.dir("upstream/mochi-icons/src/androidMain/assets/mochi-icons")) {
+        include("lucide.txt", "lucide-aliases.txt", "LICENSE-lucide.txt")
+        into("mochi-resources/mochi-icons")
+    }
+    from(rootProject.layout.projectDirectory.dir("upstream/example/src/commonMain/composeResources/files/raw/noto_sans_sc_license.txt")) {
+        into("mochi-resources/files/raw")
+    }
+    // 抽屉底部作者 / 贡献者展示框使用的头像（复用仓库根目录 assets 里的原图）
+    from(rootProject.layout.projectDirectory.dir("../../assets")) {
+        include("avatar.png", "chunli.jpg")
+        into("mochi-resources/files/avatars")
     }
 }

@@ -1,4 +1,4 @@
-const CACHE = 'junli-web-v6';
+const CACHE = 'junli-web-v7';
 const ASSETS = [
   './',
   './index.html',
@@ -30,7 +30,8 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key))))
+      // 只清理旧版自己的缓存，保留新版（junli-wasm-*）缓存
+      .then(keys => Promise.all(keys.filter(key => key.startsWith('junli-web') && key !== CACHE).map(key => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });

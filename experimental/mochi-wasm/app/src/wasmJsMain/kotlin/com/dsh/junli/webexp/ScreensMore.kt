@@ -173,7 +173,7 @@ private val AGREEMENT_SECTIONS = listOf(
     "一、服务内容" to "“军理刷题”网页版是一款在浏览器本地运行的军事理论学习工具，提供单项选择题练习、知识点速记、名词解释和本地学习记录。题库与学习资料仅供学习参考，不代表官方答案。",
     "二、使用方式" to "本站无需注册账号，也不提供在线账号服务。请按自己的学习需要合理使用；请勿将本站用于考试作弊或其他违反法律法规和考场规则的用途。",
     "三、本地数据" to "答题记录、存档和设置只保存在当前浏览器的本地存储（localStorage）中。你可以通过设置页或浏览器清除站点数据来删除它们；清除浏览器数据、更换浏览器或更换设备后不会同步。",
-    "四、联网与数据" to "只有反馈和题库更新会在你点击发送时联网：把你填写的内容、应用版本、题库版本、浏览器信息和主动添加的附件通过 FormSubmit 发到作者邮箱。本站不会上传你的学习记录。",
+    "四、联网与数据" to "只有反馈和题库勘误/新增会在你点击发送时联网：把你填写的内容、应用版本、题库版本、浏览器信息和主动添加的附件通过 FormSubmit 发到作者邮箱。本站不会上传你的学习记录。",
     "五、内容与责任" to "我们尽力校对题库和知识点，但不保证全部内容完全无误。请自行判断并合理使用；因依赖本站内容或使用本站产生的后果，由使用者自行承担。",
     "六、协议变更" to "本协议可能随版本更新而调整。协议更新后继续使用本站，即表示你接受更新后的内容；如不同意，请停止使用。",
 )
@@ -210,6 +210,8 @@ fun OnboardingScreen() {
                 else {
                     Store.state = Store.state.copy(onboarded = true)
                     Store.commit()
+                    localStorageSet(ANNOUNCEMENT_SEEN_KEY, APP_VERSION)
+                    Store.announcementVisible = false
                     navigate("#/practice")
                 }
             },
@@ -368,6 +370,22 @@ fun SettingsScreen() {
                     ) { v -> s.autoAdvanceSeconds = Text.round1(v.trim().toDouble()); Store.commit() }
                 })
             }
+            MochiListRow(
+                title = "取消二次确认",
+                subtitle = "开启后选中答案即提交",
+                trailing = { MochiSwitch(checked = s.instantSubmit, onCheckedChange = { s.instantSubmit = it; Store.commit() }) },
+            )
+        }
+        MochiListSection(header = "启动", footer = "开启后，下次从根地址打开会自动进入旧版；可在任意版本随时关闭。") {
+            MochiListRow(
+                title = "默认进入旧版",
+                trailing = {
+                    MochiSwitch(checked = Store.defaultLegacy, onCheckedChange = {
+                        Store.setDefaultLegacy(it)
+                        Store.toast(if (it) "下次打开将默认进入旧版" else "下次打开将默认进入新版")
+                    })
+                },
+            )
         }
         MochiListSection(header = "存档卡片") {
             MochiListRow(title = "正确率", trailing = { MochiSwitch(s.saveCardShowAccuracy, { s.saveCardShowAccuracy = it; Store.commit() }) })
@@ -484,8 +502,8 @@ fun BankUpdateScreen() {
     val files = Store.bankFiles
     val knownTotal = files.sumOf { it.size }
     val tooLarge = knownTotal > MAX_ATTACHMENT_BYTES
-    DetailScaffold("题库更新", backHash = Store.returnHash) {
-        MochiListSection(header = "更新说明") {
+    DetailScaffold("题库勘误/新增", backHash = Store.returnHash) {
+        MochiListSection(header = "勘误/新增说明") {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     MochiTextField(value = content, onValueChange = { content = it.take(4000) }, placeholder = "补充或修正的题目、选项、答案或知识点", singleLine = false, maxLines = 8)
@@ -525,7 +543,7 @@ fun BankUpdateScreen() {
         }
         Text(note, style = MochiTheme.textStyles.footnote, color = if (tooLarge) MochiTheme.colorScheme.error else MochiTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
         ButtonPrimary(
-            label = if (Store.busy) "发送中…" else "发送题库更新",
+            label = if (Store.busy) "发送中…" else "发送勘误/新增",
             enabled = (content.isNotBlank() || files.isNotEmpty()) && !Store.busy && !tooLarge,
         ) { Store.sendForm(scope, "bank", content, contact, Store.bankFiles) }
         Text("会附带应用版本、题库版本和浏览器信息。", style = MochiTheme.textStyles.footnote, color = MochiTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))

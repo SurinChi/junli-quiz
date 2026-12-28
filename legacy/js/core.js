@@ -1,6 +1,15 @@
-export const APP_VERSION = '1.19';
+export const APP_VERSION = '1.20';
 export const BANK_VERSION = '1.6';
 export const STORAGE_KEY = 'junli_web_v1';
+export const DEFAULT_VERSION_KEY = 'junli_default_version';
+export const ANNOUNCEMENT_SEEN_KEY = 'junli_announcement_seen';
+
+export function isLegacyDefault() {
+  try { return localStorage.getItem(DEFAULT_VERSION_KEY) === 'legacy'; } catch (_) { return false; }
+}
+export function setLegacyDefault(on) {
+  try { localStorage.setItem(DEFAULT_VERSION_KEY, on ? 'legacy' : 'new'); } catch (_) {}
+}
 export const FORM_ENDPOINT = 'https://formsubmit.co/ajax/fefd9a52529fdb8abd5a26d33ed06ed4';
 export const SITE_URL = 'https://surinchi.github.io/junli-quiz/';
 export const RANDOM_COUNT = 20;
@@ -118,6 +127,7 @@ export function defaultState() {
       saveCardShowTime: false,
       saveCardShowStatus: false,
       saveCardShowProgress: true,
+      instantSubmit: false,
     },
     questionRecords: {},
     quizSaves: [],
@@ -173,7 +183,7 @@ export function toast(message, ms = 1800) {
   toast._timer = setTimeout(() => el.classList.remove('show'), ms);
 }
 
-export function showDialog({ title, message = '', body = '', actions = [{ label: '好的', value: 'ok', role: 'cancel' }], dismissible = true }) {
+export function showDialog({ title, message = '', body = '', actions = [{ label: '好的', value: 'ok', role: 'cancel' }], dismissible = true, onOpen = null }) {
   return new Promise(resolve => {
     const backdrop = document.createElement('div');
     backdrop.className = 'dialog-backdrop';
@@ -184,6 +194,7 @@ export function showDialog({ title, message = '', body = '', actions = [{ label:
       ${actions.length ? `<div class="dialog-actions ${actions.length > 2 ? 'vertical' : ''}">${actions.map((a, i) => `<button type="button" class="dialog-btn ${esc(a.role || '')}" data-i="${i}" ${a.disabled ? 'disabled' : ''}>${esc(a.label)}</button>`).join('')}</div>` : ''}
     </div>`;
     document.body.appendChild(backdrop);
+    if (onOpen) { try { onOpen(backdrop); } catch (_) {} }
     let closed = false;
     const close = (value) => {
       if (closed) return;

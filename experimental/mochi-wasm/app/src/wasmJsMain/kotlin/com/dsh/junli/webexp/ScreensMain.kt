@@ -188,6 +188,8 @@ fun QuizScreen(id: String) {
                         }
                         if (isExam) {
                             Text("考试进行中不显示对错；交卷后统一记录。", style = styles.footnote, color = colors.onSurfaceVariant)
+                        } else if (!submitted && Store.state.settings.instantSubmit) {
+                            Text("已开启「取消二次确认」，选中答案即提交。", style = styles.footnote, color = colors.onSurfaceVariant)
                         }
                         Spacer(Modifier.height(76.dp))
                     }
@@ -237,13 +239,15 @@ fun QuizScreen(id: String) {
                                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
                                         modifier = Modifier.weight(1f),
                                     ) { Text("下一题") }
-                                    MochiButton(
-                                        onClick = { Store.submitCurrentAnswer() },
-                                        enabled = chosen.isNotEmpty(),
-                                        style = MochiButtonStyle.ProminentGlass,
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
-                                        modifier = Modifier.weight(1.15f),
-                                    ) { Text("提交") }
+                                    if (!Store.state.settings.instantSubmit) {
+                                        MochiButton(
+                                            onClick = { Store.submitCurrentAnswer() },
+                                            enabled = chosen.isNotEmpty(),
+                                            style = MochiButtonStyle.ProminentGlass,
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                                            modifier = Modifier.weight(1.15f),
+                                        ) { Text("提交") }
+                                    }
                                 }
                                 else -> {
                                     MochiButton(
