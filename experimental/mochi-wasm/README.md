@@ -205,3 +205,26 @@ python -m http.server 8766 --directory ../..
 - **旧版本设备升级后打不开**：根因是 `sw.template.js` 安装预缓存时 `fetch(url)` 走默认 HTTP 缓存；旧版 SW 升级时 GitHub Pages 的 `Cache-Control: max-age=600` 让新 SW 把旧 `app.js`（引用已删除的旧 wasm，如 `de0887ddee37189a99b8.wasm`）缓存进新 SW，10 分钟后重新进入请求旧 wasm 404，页面卡在「正在加载题库…」。修复：预缓存中非 wasm 文件（`index.html`、`app.js`、字体、题库、图标等）改用 `fetch(url, { cache: 'no-store' })` 强制拉最新版；带哈希的 wasm 仍复用 HTTP 缓存。`deploy.mjs` 的缓存名哈希加入 `sw.template.js` 内容，模板策略变化也会换新缓存名。已坏用户发布后重新进入（首次安装新 SW、再次进入生效）即可自动恢复。
 - **启动兜底**（`index.html`）：8 秒未就绪提示网络较慢；20 秒或资源加载失败时显示「重新加载 / 先用旧版」按钮；SW 兜底注册从 15 秒延到 60 秒，避免与首屏 wasm 抢带宽。
 - 本次只改入口页与 SW 模板/部署脚本，wasm 与字体未变；最终 SW 缓存名 `junli-wasm-d966aa8755`（20 项预缓存）。
+
+## 1.21 加载优化（2026-12-28 深夜）
+
+- **SW 预缓存改用 ETag 校验（`sw.template.js`）**：非 wasm 文件由 `cache: 'no-store'` 改为 `cache: 'no-cache'`。GitHub Pages 带 `ETag` / `Last-Modified`，首访时页面刚下载过的字体 / 题库 / `app.js` 只回 304，SW 安装不再重复下载整份文件（相比 `no-store` 首访少约 1.8MB gzip 流量）；旧 SW 升级时 HTTP 缓存里的旧 `app.js` ETag 不匹配会拿到 200 新内容，仍能避免旧 `app.js` 写入新缓存。
+- **wasm 提前并行下载（`deploy.mjs` + `resources/index.html`）**：`deploy.mjs` 把本次构建的 wasm 文件名注入 `index.html` 的 `EARLY` 清单（`/*__EARLY_WASM__*/` 占位），wasm 从 HTML 解析阶段就开始下载，与 `app.js` 并行，不再等 `app.js` 解析完才发起。
+- **精简预缓存（`deploy.mjs`）**：移除 `assets/icon-192.png`、`assets/icon-512.png`、`assets/apple-touch-icon.png`（页面运行不请求，仅安装 PWA 时由浏览器使用）和 `mochi-resources/files/avatars/*`（打开菜单抽屉时才用），预缓存 20 项 / 18.32MiB → 15 项 / 17.72MiB（gzip 约 5.96MiB）；头像等由 SW 运行时缓存按需缓存，离线首开抽屉头像降级为姓名首字。
+- **未改动**：wasm 产物无调试/name 段，生产构建已是优化版；两款字体已是最小可用子集（题库 + 界面文案 + GB2312 一级字），本次不动。
+- 实测（本地 `gzip-server` 模拟 Pages 的 gzip + ETag + `max-age=600`，无头 Chrome 430×900，10Mbps / 80ms）：冷启动 canvas 6.0s，wasm 请求在 HTML 后约 0.1s 即发起（此前需等 `app.js` 下载解析完，线上实测约晚 0.85s）；SW 安装阶段非 wasm 全部带 `If-None-Match` 返回 304、wasm 直接命中 HTTP 缓存，无整份重复下载；二次打开 0 网络请求、canvas 约 210ms；离线重开正常；1.20 旧站点 → 新站点同源升级后新 SW 缓存内 `app.js` 与当前产物一致；`?nosw` 模式正常。
+
+## 1.22 同步 Android UI（2026-12-29）
+
+- **全新应用图标**：取自 Android 1.22 的 `app/src/main/res/mipmap-xxxhdpi/ic_launcher.png`（书本、金星与红花，深绿底 `#1D2A15`），生成 `favicon.png` 64、`apple-touch-icon.png` 180、`icon-192.png` 192、`icon-512.png` 512，同步替换根目录 `assets/` 与 `legacy/assets/`；两版 `manifest.webmanifest` 的 `background_color` / `theme_color` 改为 `#1D2A15`，入口 `<meta name="theme-color">` 浅色 `#F7F5EE`（Android `window_background`）、深色 `#1D2A15`。
+- **加载画面统一换用新图标**：新版 `resources/index.html` 的 `#boot` 与旧版 `legacy/index.html` 的 `.boot-avatar`（`legacy/styles.css`）均显示 `./assets/icon-192.png`（96×96、圆角 24px、柔和投影），配色按 Android 1.22 对齐，浅色米白 `#F7F5EE` / 深色墨绿 `#1D2A15`，兜底按钮用 `#2E5D4B`；新版 `deploy.mjs` 把 `assets/icon-192.png` 加入预缓存（离线重开也能显示启动图标），`legacy/sw.js` 缓存版本 `junli-web-v8` → `junli-web-v9`。
+- **公告与版本号**：`APP_VERSION` 两版 1.21 → 1.22，公告第 2 项由「优化加载策略」改为「2. 全新应用图标」（对齐 Android 1.22 公告第 2 项）；其余网页版特有项（取消二次确认开关、切回/切换新版、优化查找策略）保留。Android 1.22 其余改动（动态题库、首次引导页索引、GitHub Issues 反馈入口）属安卓端专属，网页版无对应机制或已对齐，不改。
+- 实测（本地 `gzip-server` + 无头 Chrome 430×900）：新旧版启动画面均正确显示新图标与米白/墨绿配色，图标 192×192 解码完成；两版 1.22 公告显示「2. 全新应用图标」；新版冷启动 canvas 6.09s / 6597KB，热启动 252ms / 0 网络请求，离线 246ms，无控制台错误；SW 安装时 `icon-192.png` 带 `If-None-Match` 校验，无重复下载。新版缓存名 `junli-wasm-75429427e3`（16 项 / 17.77MiB）。
+
+## 1.22 题库云拉取更新（2026-12-29）
+
+- **对齐 Android `BankRepository.kt`**：远端 `gitee.com/surinchi/junli-quiz-data` 的 `main` 分支（`version.json` + `data/questions.json` / `knowledge.json` / `terms.json`）。题库 JSON 含军事理论内容，Gitee raw 返回 451 且没有 CORS 头，因此浏览器统一走 Gitee OpenAPI `contents?ref=main`（base64，`Access-Control-Allow-Origin: *`），UTF-8 解码并去掉 BOM。
+- **两版实现**：旧版 `legacy/js/bank.js`（`legacy/app.js` 接入，`legacy/sw.js` 预缓存与缓存名 `junli-web-v10`）；新版 `BankUpdater.kt`（`Platform.kt` `loadBank()`、`Main.kt`、`App.kt`、`Components.kt` `BankNoticeHost()`、`ScreensMore.kt` 接入）。两版共用 `localStorage` 键：`junli_bank_active_v1`（当前生效）、`junli_bank_staged_v1`（待生效）、`junli_bank_notice_v1`（待展示公告）、`junli_bank_check_at_v1`（检查冷却）。
+- **生效流程**：启动时先 `promoteStagedBank()` 把完整 staged 提升为 active，再加载题库（优先读 active，否则退回静态 `data/*.json`）；随后后台静默检查 `version.json`，仅当版本更高时下载三份 JSON 并校验（非空、无重复 ID、必须包含当前全部题目/知识点/名词 ID，保护旧存档引用），写入 staged，**下次打开**才生效并弹「题库已更新」公告（重要更新公告优先，关闭后再展示）。设置页新增「题库静默更新」开关，关闭后不再检查下载；两版用户协议第 4 条同步更新。
+- **Gitee 限流保护**：Gitee OpenAPI 匿名接口存在 WAF 频率限制（短时间密集请求会返回 `403 Forbidden (Rate Limit Exceeded)`），因此启动自动检查带 30 分钟冷却；手动从「永不更新」切回「静默更新」时跳过冷却。失败静默忽略，不影响题库加载。
+- 实测（本地 CDP 拦截 Gitee API 返回真实 1.7 快照，无头 Chrome 430×900）：旧版首访后台暂存 1.7（1085 题），设置页显示当前 1.6 / 待生效 v1.7；下次打开提升 active 为 1.7 并弹「题库已更新」公告；新版与旧版共用 active、公告正常显示；答题记录保留；关闭开关后不再重新下载；离线打开正常；控制台无错误。新版缓存名 `junli-wasm-73440825b7`（16 项 / 17.80MiB）。

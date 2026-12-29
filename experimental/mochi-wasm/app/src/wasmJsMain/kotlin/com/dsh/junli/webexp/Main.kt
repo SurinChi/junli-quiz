@@ -87,6 +87,8 @@ private fun appTextStyles(): MochiTextStyles {
 
 fun main() {
     MainScope().launch {
+        // 与 Android MainActivity.onCreate 一致：加载题库前先把上次下载好的 staged 题库提升为 active
+        promoteStagedBank()
         // 字体 / 图标与题库 JSON 并行等待（index.html 在解析时已提前发起这些请求）
         coroutineScope {
             launch { preloadWebResources(startupResources) }
@@ -94,6 +96,11 @@ fun main() {
         }
         Store.state = loadAppState()
         Store.announcementVisible = Store.state.onboarded && localStorageGet(ANNOUNCEMENT_SEEN_KEY) != APP_VERSION
+        Store.prepareBankNotice()
+        // 启动后台静默检查：只下载到 staged，下次打开才生效，不阻塞首屏
+        if (Store.state.settings.bankUpdateMode != "never") {
+            launch { runCatching { checkBankUpdate(Bank) }.onSuccess { if (it != null) Store.commit(false) } }
+        }
         Store.route = parseRoute()
         window.addEventListener("hashchange", { Store.route = parseRoute() })
         MochiViewport("mochi") {
@@ -221,6 +228,7 @@ private fun QuizApp() {
         MenuDrawer()
         DialogHost()
         AnnouncementHost()
+        BankNoticeHost()
         ToastHost()
     }
 }

@@ -173,7 +173,7 @@ private val AGREEMENT_SECTIONS = listOf(
     "一、服务内容" to "“军理刷题”网页版是一款在浏览器本地运行的军事理论学习工具，提供单项选择题练习、知识点速记、名词解释和本地学习记录。题库与学习资料仅供学习参考，不代表官方答案。",
     "二、使用方式" to "本站无需注册账号，也不提供在线账号服务。请按自己的学习需要合理使用；请勿将本站用于考试作弊或其他违反法律法规和考场规则的用途。",
     "三、本地数据" to "答题记录、存档和设置只保存在当前浏览器的本地存储（localStorage）中。你可以通过设置页或浏览器清除站点数据来删除它们；清除浏览器数据、更换浏览器或更换设备后不会同步。",
-    "四、联网与数据" to "只有反馈和题库勘误/新增会在你点击发送时联网：把你填写的内容、应用版本、题库版本、浏览器信息和主动添加的附件通过 FormSubmit 发到作者邮箱。本站不会上传你的学习记录。",
+    "四、联网与数据" to "只有以下操作会联网：题库静默更新会在启动时从 Gitee 读取题库版本并下载题库文件；反馈和题库勘误/新增会在你点击发送时通过 FormSubmit 发到作者邮箱。本站不会上传你的学习记录。",
     "五、内容与责任" to "我们尽力校对题库和知识点，但不保证全部内容完全无误。请自行判断并合理使用；因依赖本站内容或使用本站产生的后果，由使用者自行承担。",
     "六、协议变更" to "本协议可能随版本更新而调整。协议更新后继续使用本站，即表示你接受更新后的内容；如不同意，请停止使用。",
 )
@@ -448,9 +448,22 @@ fun SettingsScreen() {
             MochiListRow(title = "导出数据", value = "JSON 备份", chevron = true, onClick = { Store.exportBackup(scope) })
             MochiListRow(title = "导入数据", value = "覆盖 / 融合", chevron = true, onClick = { Store.requestImport(scope) })
         }
-        MochiListSection(header = "题库") {
-            MochiListRow(title = "题库版本", value = BANK_VERSION)
+        MochiListSection(header = "题库", footer = "静默更新会在启动时后台检查 Gitee，下载完成后在下次打开替换题库并弹出公告；原有答题记录和存档会保留。") {
+            MochiListRow(title = "题库版本", value = currentBankVersion())
             MochiListRow(title = "题库题目数量", value = "${Bank.questions.size} 题")
+            pendingBankVersion()?.let { pending ->
+                MochiListRow(title = "待生效题库", value = "v$pending（下次打开）")
+            }
+            MochiListRow(
+                title = "题库静默更新",
+                trailing = {
+                    MochiSwitch(checked = s.bankUpdateMode != "never", onCheckedChange = {
+                        s.bankUpdateMode = if (it) "silent" else "never"
+                        Store.commit()
+                        if (it) scope.launch { runCatching { checkBankUpdate(Bank, force = true) }.onSuccess { v -> if (v != null) Store.commit(false) } }
+                    })
+                },
+            )
         }
     }
 }

@@ -1,9 +1,10 @@
-const CACHE = 'junli-web-v8';
+const CACHE = 'junli-web-v10';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './js/bank.js',
   './manifest.webmanifest',
   './assets/avatar.png',
   './assets/chunli.jpg',

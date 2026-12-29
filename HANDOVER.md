@@ -49,6 +49,7 @@ web/
 │   ├── avatar.png          # 作者头像（SurinChi 抽屉行）
 │   ├── chunli.jpg          # 致谢头像“春离安然～”
 │   ├── icon-192.png / icon-512.png / apple-touch-icon.png / favicon.png
+│   │     # 1.22 起由 Android 新 app icon（书本、金星与红花）生成，旧版 legacy/assets/ 同步
 ├── README.md               # 维护者速览
 ├── HANDOVER.md             # 本交接文档
 ├── LICENSE
@@ -299,16 +300,22 @@ http://127.0.0.1:8765/?nosw#/practice
 
 ### 7.3 PWA / Service Worker
 
-- `manifest.webmanifest`：`display: standalone`、`orientation: portrait`、`start_url/scope: "./"`；图标由 `assets/avatar.png` 缩放生成 192/512/apple-touch/favicon。
+- `manifest.webmanifest`：`display: standalone`、`orientation: portrait`、`start_url/scope: "./"`；1.22 起图标由 Android 新 app icon 生成，`background_color` / `theme_color` 为 `#1D2A15`；新旧版加载画面也显示 `assets/icon-192.png`。
 - `sw.js`：
-  - `CACHE` 当前为 `junli-web-v6`；
+  - `CACHE` 当前为 `junli-web-v9`（旧版 `legacy/sw.js`；新版根 `sw.js` 的缓存名由 `deploy.mjs` 按预缓存内容与 SW 模板哈希生成，当前为 `junli-wasm-75429427e3`）；
   - install 阶段用 `fetch(url, { cache: 'no-store' })` 预缓存 `ASSETS` 并 `skipWaiting()`；
   - activate 阶段删除其它 cache 版本并 `clients.claim()`；
   - fetch 只拦截同源 GET：先 `fetch(request, { cache: 'no-store' })`，成功则复制进 cache，失败才 `cache.match(request)`；导航请求兜底 `index.html`；跨域（如 FormSubmit）不拦截；
   - `?nosw` 时不注册 SW。
-- **更新发布注意**：任何 `web/` 静态资源修改后，建议把 `CACHE` 递增（如 `v6` → `v7`）再 push。SW 已是网络优先且绕过 HTTP cache，正常在线一两次刷新即可看到新版；递增 cache 名能确保切换时清掉旧缓存并重新预缓存全部 `ASSETS`。
+- **更新发布注意**：任何 `legacy/` 静态资源修改后，建议把 `CACHE` 递增（如 `v9` → `v10`）再 push。SW 已是网络优先且绕过 HTTP cache，正常在线一两次刷新即可看到新版；递增 cache 名能确保切换时清掉旧缓存并重新预缓存全部 `ASSETS`。
 - **新增资源要加入 `ASSETS`**（如新头像、图片、字体）；否则首次离线前不会预缓存，但联网后运行时会被缓存。新资源路径/文件名保持不变，否则旧缓存兜底会 404。
 - 首次访问后离线刷新可用（已实测旧版 v4 机制与当前同类逻辑）；首次打开仍需联网下载约几 MB（题库 JSON + 脚本/样式/头像）。手机浏览器是否允许安装 PWA 取决于浏览器。
+
+### 7.4 题库云拉取更新（1.22 起，新旧版共用）
+
+- 远端 `gitee.com/surinchi/junli-quiz-data` 的 `main` 分支；因 raw 返回 451 且无 CORS，统一走 Gitee OpenAPI `contents?ref=main` 读取 base64 并 UTF-8 解码。
+- 旧版实现在 `legacy/js/bank.js`，新版在 `experimental/mochi-wasm/.../BankUpdater.kt`；两版共用 `localStorage` 键 `junli_bank_active_v1` / `junli_bank_staged_v1` / `junli_bank_notice_v1` / `junli_bank_check_at_v1`，与 `junli_web_v1` 存档隔离。
+- 启动先提升 staged 为 active，再加载题库（优先 active，否则静态 `data/*.json`）；后台静默检查并下载到 staged，下次打开生效并弹「题库已更新」公告；校验远端必须保留当前全部题目/知识点/名词 ID。设置页有「题库静默更新」开关；匿名 Gitee API 有 WAF 限流，自动检查带 30 分钟冷却。
 
 ## 8. 数据导出 / 导入（与 Android 互通）
 

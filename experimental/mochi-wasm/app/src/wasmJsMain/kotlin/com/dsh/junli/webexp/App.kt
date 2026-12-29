@@ -49,6 +49,10 @@ object Store {
     var defaultLegacy by mutableStateOf(localStorageGet(DEFAULT_VERSION_KEY) == "legacy")
     // 重要更新公告是否显示（每个版本关闭一次后不再弹出）
     var announcementVisible by mutableStateOf(false)
+    // 题库云更新公告（重要更新公告优先，关闭后再展示）
+    var bankNoticeVisible by mutableStateOf(false)
+    var bankNoticeVersion by mutableStateOf("")
+    var bankNoticeNotes by mutableStateOf("")
     var oobeStep by mutableStateOf(0)
     var returnHash by mutableStateOf("#/practice")
     var searchFilter by mutableStateOf("all")
@@ -88,6 +92,17 @@ object Store {
     fun markAnnouncementSeen() {
         localStorageSet(ANNOUNCEMENT_SEEN_KEY, APP_VERSION)
         announcementVisible = false
+    }
+
+    fun prepareBankNotice() {
+        val notice = consumeBankNotice() ?: return
+        bankNoticeVersion = notice.version
+        bankNoticeNotes = notice.notes
+        bankNoticeVisible = true
+    }
+
+    fun dismissBankNotice() {
+        bankNoticeVisible = false
     }
 
     fun toast(message: String, ms: Long = 1800L) {

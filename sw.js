@@ -7,14 +7,12 @@
 //   - 题库 JSON：stale-while-revalidate（先用缓存立即响应，后台拉新写回，题库更新下次打开生效）
 //   - 其它同源静态资源：缓存优先，未命中再走网络并回填
 //   - /legacy/ 路径完全不拦截，交给旧版自己的 SW；?nosw 调试页面直接走网络
-const CACHE = 'junli-wasm-d966aa8755';
+const CACHE = 'junli-wasm-73440825b7';
 const PRECACHE = [
   "index.html",
   "app.js",
   "658820f72b4617efb380.wasm",
-  "8bffe053a653aa5bd245.wasm",
-  "mochi-resources/files/avatars/avatar.png",
-  "mochi-resources/files/avatars/chunli.jpg",
+  "fbc27b36189387a120d9.wasm",
   "mochi-resources/files/font/noto_sans.ttf",
   "mochi-resources/files/raw/noto_sans_sc_license.txt",
   "mochi-resources/font/noto_sans_common.ttf",
@@ -24,8 +22,6 @@ const PRECACHE = [
   "manifest.webmanifest",
   "assets/favicon.png",
   "assets/icon-192.png",
-  "assets/icon-512.png",
-  "assets/apple-touch-icon.png",
   "data/questions.json",
   "data/knowledge.json",
   "data/terms.json"
@@ -41,10 +37,11 @@ self.addEventListener('install', (event) => {
       const url = abs(path);
       try {
         // wasm 文件名带构建哈希，可以复用 HTTP 缓存；
-        // 其余同名文件（index.html / app.js / 字体 / 题库等）必须绕过 HTTP 缓存强制拉最新版：
-        // GitHub Pages 的 Cache-Control: max-age=600 会让旧 SW 升级时把旧 app.js（引用已删除的旧 wasm）
-        // 缓存进新 SW，导致重新进入时旧 wasm 404、页面一直卡在启动占位。
-        const cacheMode = /^[0-9a-f]{20}\.wasm$/.test(path) ? 'default' : 'no-store';
+        // 其余同名文件（index.html / app.js / 字体 / 题库等）用 no-cache 向服务器校验（GitHub Pages 带 ETag / Last-Modified）：
+        //   - 文件没变：服务器只回 304，直接复用 HTTP 缓存，首访时页面刚下载过，SW 安装不再重复下载整份文件；
+        //   - 文件变了：服务器回 200 新内容。旧 SW 升级安装新 SW 时，HTTP 缓存里可能还是 10 分钟内（max-age=600）
+        //     的旧 app.js（引用已删除的旧 wasm），校验发现 ETag 不同就会拿到新 app.js，不会再把旧 app.js 写进新缓存。
+        const cacheMode = /^[0-9a-f]{20}\.wasm$/.test(path) ? 'default' : 'no-cache';
         const response = await fetch(url, { cache: cacheMode });
         if (response && response.ok) await cache.put(url, response);
       } catch (_) {}

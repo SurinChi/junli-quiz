@@ -18,21 +18,32 @@ import kotlin.js.Promise
 
 fun localStorageGet(key: String): String? = try { localStorage.getItem(key) } catch (_: Exception) { null }
 fun localStorageSet(key: String, value: String) { try { localStorage.setItem(key, value) } catch (_: Exception) {} }
+fun localStorageRemove(key: String) { try { localStorage.removeItem(key) } catch (_: Exception) {} }
 
 @OptIn(ExperimentalWasmJsInterop::class)
-private suspend fun fetchText(url: String): String {
+internal suspend fun fetchText(url: String): String {
     val response = window.fetch(url).await<Response>()
     if (!response.ok) throw IllegalStateException("加载失败 HTTP ${response.status}: $url")
     return response.text().await<JsString>().toString()
 }
 
-suspend fun loadBank() = coroutineScope {
-    val questions = async { fetchText("data/questions.json") }
-    val knowledge = async { fetchText("data/knowledge.json") }
-    val terms = async { fetchText("data/terms.json") }
-    Bank.questions = apiJson.decodeFromString<List<Question>>(questions.await())
-    Bank.knowledge = apiJson.decodeFromString<List<Knowledge>>(knowledge.await())
-    Bank.terms = apiJson.decodeFromString<List<Term>>(terms.await())
+suspend fun loadBank() {
+    // 优先使用上次已生效的云题库；否则退回随站点发布的静态题库
+    val cloud = activeBank()
+    if (cloud != null) {
+        Bank.questions = cloud.questions
+        Bank.knowledge = cloud.knowledge
+        Bank.terms = cloud.terms
+        return
+    }
+    coroutineScope {
+        val questions = async { fetchText("data/questions.json") }
+        val knowledge = async { fetchText("data/knowledge.json") }
+        val terms = async { fetchText("data/terms.json") }
+        Bank.questions = apiJson.decodeFromString<List<Question>>(questions.await())
+        Bank.knowledge = apiJson.decodeFromString<List<Knowledge>>(knowledge.await())
+        Bank.terms = apiJson.decodeFromString<List<Term>>(terms.await())
+    }
 }
 
 @Serializable
@@ -237,7 +248,7 @@ fun baseFormFields(type: String): List<Pair<String, String>> = listOf(
     "_url" to window.location.href.substringBefore('#'),
     "类型" to if (type == "feedback") "网页反馈" else "网页题库勘误/新增",
     "应用版本" to APP_VERSION,
-    "题库版本" to BANK_VERSION,
+    "题库版本" to currentBankVersion(),
     "题库题目数量" to Bank.questions.size.toString(),
     "设备 / 浏览器" to window.navigator.userAgent,
     "提交时间" to Text.time(currentTimeMillis()),

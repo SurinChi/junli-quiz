@@ -44,6 +44,17 @@ for (const name of ['index.html', 'app.js', 'app.js.LICENSE.txt']) {
 for (const name of distFiles.filter((n) => n.endsWith('.wasm'))) {
   cpSync(join(dist, name), join(repo, name));
 }
+const wasmFiles = distFiles.filter((n) => n.endsWith('.wasm')).sort();
+
+// 把本次构建的 wasm 文件名注入 index.html 的首屏提前下载清单（/*__EARLY_WASM__*/ 占位）：
+// wasm 从 HTML 解析阶段就开始下载，与 app.js 并行，不用等 app.js 下载解析完才发起请求。
+const rootIndex = join(repo, 'index.html');
+const indexHtml = readFileSync(rootIndex, 'utf8');
+if (indexHtml.includes('/*__EARLY_WASM__*/')) {
+  writeFileSync(rootIndex, indexHtml.replace('/*__EARLY_WASM__*/', wasmFiles.map((n) => `'${n}'`).join(', ')), 'utf8');
+} else {
+  console.warn('index.html 缺少 /*__EARLY_WASM__*/ 占位，跳过 wasm 提前下载注入');
+}
 // 按文件同步 mochi-resources：覆盖同名文件并删除产物里已不存在的旧文件（避免整目录删除在部分环境被拦截）
 const syncDir = (from, to) => {
   const wanted = new Set();
@@ -65,19 +76,21 @@ if (existsSync(join(dist, 'composeResources'))) {
 }
 
 // 2. 生成预缓存清单（相对路径，运行时按 scope 解析）
-const wasmFiles = distFiles.filter((n) => n.endsWith('.wasm')).sort();
 const precache = [
   'index.html',
   'app.js',
   ...wasmFiles,
-  ...walk(join(dist, 'mochi-resources')).map((f) => toPosix(relative(dist, f))),
+  // 头像只在打开菜单抽屉时才用，不进预缓存（首次打开时由运行时缓存按需缓存），减小首访安装体积
+  ...walk(join(dist, 'mochi-resources'))
+    .map((f) => toPosix(relative(dist, f)))
+    .filter((p) => !p.startsWith('mochi-resources/files/avatars/')),
 ];
+// 只预缓存应用运行真正会请求的资源：icon-192 是启动占位图标（离线重开也要显示），
+// 其余 PWA 图标（icon-512 / apple-touch-icon）只给浏览器安装或添加到主屏幕时用，不进预缓存。
 for (const shared of [
   'manifest.webmanifest',
   'assets/favicon.png',
   'assets/icon-192.png',
-  'assets/icon-512.png',
-  'assets/apple-touch-icon.png',
   'data/questions.json',
   'data/knowledge.json',
   'data/terms.json',

@@ -93,11 +93,16 @@ img { max-width: 100%; }
 .quiz-screen .quiz-content { flex: 1 0 auto; }
 .quiz-screen .quiz-footer { margin-top: auto; }
 
-/* ---------- boot ---------- */
-.boot-screen { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
-.boot-avatar { width: 84px; height: 84px; border-radius: 50%; box-shadow: var(--shadow); }
-.boot-screen h1 { margin: 6px 0 0; font-size: 28px; }
-.boot-screen p { margin: 0; color: var(--secondary); font-size: 15px; }
+/* ---------- boot：与 Android 1.22 新图标配色对齐 ---------- */
+.boot-screen { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: #F7F5EE; }
+.boot-avatar { width: 96px; height: 96px; border-radius: 24px; box-shadow: 0 12px 28px rgba(29, 42, 21, 0.18); }
+.boot-screen h1 { margin: 6px 0 0; font-size: 28px; color: #1D2A15; }
+.boot-screen p { margin: 0; color: #5C6B54; font-size: 15px; }
+@media (prefers-color-scheme: dark) {
+  .boot-screen { background: #1D2A15; }
+  .boot-screen h1 { color: #F7F5EE; }
+  .boot-screen p { color: #B8C5AE; }
+}
 
 /* ---------- top bars ---------- */
 .topbar {

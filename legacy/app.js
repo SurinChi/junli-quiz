@@ -1,11 +1,15 @@
 import {
-  APP_VERSION, BANK_VERSION, FORM_ENDPOINT, SITE_URL, RANDOM_COUNT, EXAM_COUNT,
+  APP_VERSION, FORM_ENDPOINT, SITE_URL, RANDOM_COUNT, EXAM_COUNT,
   EXAM_DURATION_MS, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, MODES, MODE_ORDER, MODE_LABEL,
   ico, esc, $, $$, round1, clamp, uid, shuffle, formatTime, formatDuration, formatSize,
   formatClock, displayName, lettersOf, state, saveState, saveStateSoon,
   toast, showDialog, inputDialog, sortSaves, modeTitle, defaultState,
   ANNOUNCEMENT_SEEN_KEY, isLegacyDefault, setLegacyDefault,
 } from './js/core.js';
+import {
+  activeBank, currentBankVersion, pendingBankVersion, promoteStagedBank,
+  consumeBankNotice, checkBankUpdate,
+} from './js/bank.js';
 
 const app = $('#app');
 const overlays = $('#overlays');
@@ -34,7 +38,7 @@ const AGREEMENT_SECTIONS = [
   ['一、服务内容', '“军理刷题”网页版是一款在浏览器本地运行的军事理论学习工具，提供单项选择题练习、知识点速记、名词解释和本地学习记录。题库与学习资料仅供学习参考，不代表官方答案。'],
   ['二、使用方式', '本站无需注册账号，也不提供在线账号服务。请按自己的学习需要合理使用；请勿将本站用于考试作弊或其他违反法律法规和考场规则的用途。'],
   ['三、本地数据', '答题记录、存档和设置只保存在当前浏览器的本地存储（localStorage）中。你可以通过设置页或浏览器清除站点数据来删除它们；清除浏览器数据、更换浏览器或更换设备后不会同步。'],
-  ['四、联网与数据', '只有反馈和题库勘误/新增会在你点击发送时联网：把你填写的内容、应用版本、题库版本、浏览器信息和主动添加的附件通过 FormSubmit 发到作者邮箱。本站不会上传你的学习记录。'],
+  ['四、联网与数据', '只有以下操作会联网：题库静默更新会在启动时从 Gitee 读取题库版本并下载题库文件；反馈和题库勘误/新增会在你点击发送时通过 FormSubmit 发到作者邮箱。本站不会上传你的学习记录。'],
   ['五、内容与责任', '我们尽力校对题库和知识点，但不保证全部内容完全无误。请自行判断并合理使用；因依赖本站内容或使用本站产生的后果，由使用者自行承担。'],
   ['六、协议变更', '本协议可能随版本更新而调整。协议更新后继续使用本站，即表示你接受更新后的内容；如不同意，请停止使用。'],
 ];
@@ -242,6 +246,7 @@ function bindOobe() {
     try { localStorage.setItem(ANNOUNCEMENT_SEEN_KEY, APP_VERSION); } catch (_) {}
     history.replaceState(null, '', '#/practice');
     renderApp(false);
+    setTimeout(() => maybeShowBankNotice(), 100);
   });
 }
 
@@ -1391,9 +1396,12 @@ function renderSettingsScreen() {
 
       <div class="section-header">题库</div>
       <div class="card">
-        <div class="row"><span class="row-main"><span class="row-title">题库版本</span></span><span class="row-value">${BANK_VERSION}</span></div>
+        <div class="row"><span class="row-main"><span class="row-title">题库版本</span></span><span class="row-value">${esc(currentBankVersion())}</span></div>
         <div class="row"><span class="row-main"><span class="row-title">题库题目数量</span></span><span class="row-value">${questions.length} 题</span></div>
+        ${pendingBankVersion() ? `<div class="row"><span class="row-main"><span class="row-title">待生效题库</span></span><span class="row-value">v${esc(pendingBankVersion())}（下次打开）</span></div>` : ''}
+        ${switchRowSub('set-bank-auto', '题库静默更新', '启动时后台检查 Gitee 并下载新题库，下次打开生效', s.bankUpdateMode !== 'never')}
       </div>
+      <div class="section-footer">更新只替换题库文件，原有答题记录和存档会保留；关闭后不再检查或下载。</div>
     </div>`);
 }
 
@@ -1441,6 +1449,12 @@ function bindSettings() {
   legacyDefaultEl?.addEventListener('change', () => {
     setLegacyDefault(legacyDefaultEl.checked);
     toast(legacyDefaultEl.checked ? '下次打开将默认进入旧版' : '下次打开将默认进入新版');
+  });
+  const bankAutoEl = $('#set-bank-auto');
+  bankAutoEl?.addEventListener('change', () => {
+    s.bankUpdateMode = bankAutoEl.checked ? 'silent' : 'never';
+    saveState();
+    if (bankAutoEl.checked) checkBankUpdate({ questions, knowledge, terms }, true).catch(() => {});
   });
   const toggles = [['set-show-accuracy', 'saveCardShowAccuracy'], ['set-show-time', 'saveCardShowTime'], ['set-show-status', 'saveCardShowStatus'], ['set-show-progress', 'saveCardShowProgress']];
   toggles.forEach(([id, key]) => {
@@ -1644,7 +1658,7 @@ function baseFormFields(type) {
     ['_url', location.href.split('#')[0]],
     ['类型', type === 'feedback' ? '网页反馈' : '网页题库勘误/新增'],
     ['应用版本', APP_VERSION],
-    ['题库版本', BANK_VERSION],
+    ['题库版本', currentBankVersion()],
     ['题库题目数量', String(questions.length)],
     ['设备 / 浏览器', navigator.userAgent],
     ['提交时间', formatTime(Date.now())],
@@ -1890,8 +1904,8 @@ function maybeShowAnnouncement() {
       <div class="update-note">开启后答题不再展示“提交”，选中答案即提交。关闭此公告后，可以在设置中随时调整。</div>
     </div>
     <div class="update-item">
-      <div class="update-title">2. 优化加载策略</div>
-      <div class="update-note">让加载网页的速度得到火箭般的提升。</div>
+      <div class="update-title">2. 全新应用图标</div>
+      <div class="update-note">启用全新的书本、金星与红花图标，浏览器标签与加载画面同步更新。</div>
     </div>
     <div class="update-item">
       <div class="update-title">3. 支持切换新版网站</div>
@@ -1901,7 +1915,7 @@ function maybeShowAnnouncement() {
       <div class="update-title">4. 优化查找策略</div>
       <div class="update-note">搜索题目时也会匹配答案内容，并支持按关键词搜索知识点和名词解释。</div>
     </div>`;
-  showDialog({
+  return showDialog({
     title: '重要更新',
     body,
     dismissible: true,
@@ -1919,28 +1933,50 @@ function maybeShowAnnouncement() {
   });
 }
 
+function maybeShowBankNotice() {
+  if (!state.onboarded) return;
+  const notice = consumeBankNotice();
+  if (!notice) return;
+  const body = `<div class="update-item"><div class="update-note">题库已更新到 ${esc(notice.version)}。${notice.notes ? `<br><br>${esc(notice.notes)}` : ''}<br><br>你的答题记录和存档均已保留。</div></div>`;
+  showDialog({
+    title: '题库已更新', body, dismissible: true,
+    actions: [{ label: '知道了', value: 'ok', role: 'primary' }],
+  });
+}
+
 // ---------- boot ----------
 
 async function init() {
+  // 与 Android MainActivity.onCreate 一致：加载题库前先把上次下载好的 staged 题库提升为 active
+  promoteStagedBank();
+  const cloud = activeBank();
   try {
-    const [qs, ks, ts] = await Promise.all([
-      fetch('./data/questions.json').then(r => { if (!r.ok) throw new Error(`题库加载失败 HTTP ${r.status}`); return r.json(); }),
-      fetch('./data/knowledge.json').then(r => { if (!r.ok) throw new Error(`知识点加载失败 HTTP ${r.status}`); return r.json(); }),
-      fetch('./data/terms.json').then(r => { if (!r.ok) throw new Error(`名词加载失败 HTTP ${r.status}`); return r.json(); }),
-    ]);
-    questions = qs; knowledge = ks; terms = ts;
+    if (cloud) {
+      questions = cloud.questions; knowledge = cloud.knowledge; terms = cloud.terms;
+    } else {
+      const [qs, ks, ts] = await Promise.all([
+        fetch('./data/questions.json').then(r => { if (!r.ok) throw new Error(`题库加载失败 HTTP ${r.status}`); return r.json(); }),
+        fetch('./data/knowledge.json').then(r => { if (!r.ok) throw new Error(`知识点加载失败 HTTP ${r.status}`); return r.json(); }),
+        fetch('./data/terms.json').then(r => { if (!r.ok) throw new Error(`名词加载失败 HTTP ${r.status}`); return r.json(); }),
+      ]);
+      questions = qs; knowledge = ks; terms = ts;
+    }
     questions.forEach(q => qById.set(q.id, q));
     knowledge.forEach(k => kById.set(k.id, k));
     terms.forEach(t => tById.set(t.id, t));
   } catch (err) {
-    app.innerHTML = `<div class="boot-screen"><img src="./assets/avatar.png" class="boot-avatar" alt=""><h1>加载失败</h1><p>${esc(err?.message || '无法读取题库，请检查网络后重试。')}</p><button class="btn primary" style="width:auto;padding:12px 28px" onclick="location.reload()">重试</button></div>`;
+    app.innerHTML = `<div class="boot-screen"><img src="./assets/icon-192.png" class="boot-avatar" alt=""><h1>加载失败</h1><p>${esc(err?.message || '无法读取题库，请检查网络后重试。')}</p><button class="btn primary" style="width:auto;padding:12px 28px" onclick="location.reload()">重试</button></div>`;
     return;
   }
   if (!location.hash || location.hash === '#/' || location.hash === '#') history.replaceState(null, '', '#/practice');
   window.addEventListener('hashchange', () => renderApp(false));
   renderApp(false);
   if (/[?&]fallback=1(?:&|$)/.test(location.search)) setTimeout(() => toast('当前浏览器不支持新版，已自动切换到旧版'), 300);
-  maybeShowAnnouncement();
+  if (state.onboarded) Promise.resolve(maybeShowAnnouncement()).then(() => maybeShowBankNotice());
+  // 启动后台静默检查：只下载到 staged，下次打开才生效，不阻塞首屏
+  if (state.settings.bankUpdateMode !== 'never') {
+    checkBankUpdate({ questions, knowledge, terms }).catch(() => {});
+  }
   if ('serviceWorker' in navigator && !location.search.includes('nosw')) {
     navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
   }

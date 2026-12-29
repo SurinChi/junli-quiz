@@ -22,7 +22,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
-const val APP_VERSION = "1.21"
+const val APP_VERSION = "1.22"
 const val BANK_VERSION = "1.6"
 const val STORAGE_KEY = "junli_web_v1"
 const val DEFAULT_VERSION_KEY = "junli_default_version"
@@ -69,6 +69,7 @@ data class Settings(
     var saveCardShowStatus: Boolean = false,
     var saveCardShowProgress: Boolean = true,
     var instantSubmit: Boolean = false,
+    var bankUpdateMode: String = "silent",
     var autoAdvanceDefaultMigrated: Boolean = true,
 )
 
@@ -238,6 +239,7 @@ fun loadAppState(): AppState {
                 saveCardShowStatus = settingsEl["saveCardShowStatus"]?.jsonPrimitive?.asBoolOrNull() ?: saveCardShowStatus
                 saveCardShowProgress = settingsEl["saveCardShowProgress"]?.jsonPrimitive?.asBoolOrNull() ?: saveCardShowProgress
                 instantSubmit = settingsEl["instantSubmit"]?.jsonPrimitive?.asBoolOrNull() ?: instantSubmit
+                bankUpdateMode = settingsEl["bankUpdateMode"]?.jsonPrimitive?.contentOrNull ?: bankUpdateMode
                 autoAdvanceDefaultMigrated = true
                 if (settingsEl["autoAdvanceDefaultMigrated"]?.jsonPrimitive?.asBoolOrNull() != true &&
                     autoAdvanceSeconds == 3.0) autoAdvanceSeconds = 0.7

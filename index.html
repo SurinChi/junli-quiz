@@ -4,13 +4,27 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#131316" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F7F5EE" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1D2A15" media="(prefers-color-scheme: dark)">
   <meta name="description" content="军理刷题 · 军事理论单项选择题练习、知识点速记和名词解释">
   <title>军理刷题</title>
   <link rel="icon" href="./assets/favicon.png" type="image/png">
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
   <link rel="manifest" href="./manifest.webmanifest">
+  <style>
+    /* 启动占位与 Android 1.22 新图标配色对齐 */
+    #boot { background: #F7F5EE; color: #1D2A15; }
+    #boot-icon { width: 96px; height: 96px; border-radius: 24px; box-shadow: 0 12px 28px rgba(29, 42, 21, 0.18); }
+    #boot-text { color: #5C6B54; }
+    #boot-retry { background: #2E5D4B; }
+    #boot-legacy { background: #E4E8DC; color: #1D2A15; }
+    @media (prefers-color-scheme: dark) {
+      #boot { background: #1D2A15; color: #F7F5EE; }
+      #boot-text { color: #B8C5AE; }
+      #boot-retry { background: #3E7A62; }
+      #boot-legacy { background: #2C3E23; color: #F7F5EE; }
+    }
+  </style>
   <script>
     // 入站检测：先看是否设置了「默认进入旧版」，再检测浏览器是否支持新版所需的 Wasm GC。
     // 需要跳转时直接跳旧版（保留当前 hash 路由）并停止继续解析，避免白白下载 wasm 资源。
@@ -42,8 +56,10 @@
     })();
   </script>
   <script>
-    // 首屏资源（字体 / 图标 / 题库）与 wasm 并行下载：HTML 解析时就开始 fetch，
+    // 首屏资源（字体 / 图标 / 题库 / wasm）并行下载：HTML 解析时就开始 fetch，
     // 后续 Kotlin 侧再次 fetch 同一 URL 时直接复用这里的 Promise，不会重复下载。
+    // wasm 文件名带构建哈希，由 deploy.mjs 注入到下方 EARLY 列表末尾的占位注释，
+    // 这样 wasm 从解析阶段就开始下载，与 app.js 并行，而不是等 app.js 下载解析完才发起。
     (function () {
       if (window.__junliRedirecting) return;
       try {
@@ -56,7 +72,8 @@
           'mochi-resources/mochi-icons/lucide-aliases.txt',
           'data/questions.json',
           'data/knowledge.json',
-          'data/terms.json'
+          'data/terms.json',
+          '658820f72b4617efb380.wasm', 'fbc27b36189387a120d9.wasm'
         ];
         for (var i = 0; i < EARLY.length; i++) {
           var key = new URL(EARLY[i], location.href).href;
@@ -98,14 +115,15 @@
     })();
   </script>
 </head>
-<body style="margin:0;height:100dvh;overflow:hidden;overscroll-behavior:none;background:#f2f2f7">
+<body style="margin:0;height:100dvh;overflow:hidden;overscroll-behavior:none;background:#F7F5EE">
   <div id="mochi" style="position:relative;width:100%;height:100%;touch-action:none"></div>
-  <div id="boot" style="position:fixed;inset:0;z-index:10;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1c1c1e;background:#f2f2f7">
+  <div id="boot" style="position:fixed;inset:0;z-index:10;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+    <img id="boot-icon" src="./assets/icon-192.png" alt="" width="96" height="96">
     <div style="font-size:28px;font-weight:700">军理刷题</div>
-    <div id="boot-text" style="font-size:14px;color:#6c6c70">正在加载题库…</div>
+    <div id="boot-text" style="font-size:14px">正在加载题库…</div>
     <div id="boot-actions" style="display:none;flex-direction:column;align-items:center;gap:10px;margin-top:14px;pointer-events:auto">
-      <button id="boot-retry" type="button" style="min-width:140px;padding:10px 18px;border:0;border-radius:10px;background:#007aff;color:#fff;font-size:14px;font-weight:600">重新加载</button>
-      <button id="boot-legacy" type="button" style="min-width:140px;padding:10px 18px;border:0;border-radius:10px;background:#e5e5ea;color:#1c1c1e;font-size:14px;font-weight:600">先用旧版</button>
+      <button id="boot-retry" type="button" style="min-width:140px;padding:10px 18px;border:0;border-radius:10px;color:#fff;font-size:14px;font-weight:600">重新加载</button>
+      <button id="boot-legacy" type="button" style="min-width:140px;padding:10px 18px;border:0;border-radius:10px;font-size:14px;font-weight:600">先用旧版</button>
     </div>
   </div>
   <script>

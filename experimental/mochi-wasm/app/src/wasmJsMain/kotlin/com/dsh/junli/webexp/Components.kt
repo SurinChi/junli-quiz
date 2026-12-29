@@ -679,9 +679,9 @@ fun AnnouncementHost() {
                     )
                 }
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Text("2. 优化加载策略", style = styles.titleMedium, color = colors.onSurface)
+                    Text("2. 全新应用图标", style = styles.titleMedium, color = colors.onSurface)
                     Text(
-                        "让加载网页的速度得到火箭般的提升。",
+                        "启用全新的书本、金星与红花图标，浏览器标签与加载画面同步更新。",
                         style = styles.footnote,
                         color = colors.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp),
@@ -849,6 +849,32 @@ fun ToastHost() {
             MochiSurface(shape = RoundedCornerShape(28.dp), color = Color(0xFF141418).copy(alpha = 0.9f)) {
                 Text(shown, style = MochiTheme.textStyles.footnote, color = Color.White, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
             }
+        }
+    }
+}
+
+/** 题库云更新公告：重要更新公告优先，关闭后再展示；与 Android BankUpdateNoticeDialog 一致。 */
+@Composable
+fun BankNoticeHost() {
+    if (!Store.bankNoticeVisible || Store.announcementVisible || !Store.state.onboarded) return
+    val colors = MochiTheme.colorScheme
+    val styles = MochiTheme.textStyles
+    val message = buildString {
+        append("题库已更新到 ").append(Store.bankNoticeVersion).append("。")
+        if (Store.bankNoticeNotes.isNotBlank()) {
+            append("\n\n").append(Store.bankNoticeNotes)
+        }
+        append("\n\n你的答题记录和存档均已保留。")
+    }
+    MochiDialog(
+        visible = true,
+        onDismissRequest = { Store.dismissBankNotice() },
+        title = "题库已更新",
+        actions = persistentListOf(MochiDialogAction("知道了", MochiDialogActionRole.Primary) { Store.dismissBankNotice() }),
+        dismissOnOutsideTap = false,
+    ) {
+        MochiDialogScrollContent {
+            Text(message, style = styles.body, color = colors.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
         }
     }
 }
